@@ -100,7 +100,7 @@
       const txt = el.dataset.tapText || '';
       el.classList.toggle('known-sent', known.has(norm(txt)));
       const sid = el.dataset.tapSid;
-      const row = document.querySelector(`[data-tap-share="${CSS.escape(sid)}"]`)?.parentElement;
+      const row = el.querySelector('[data-tap-share]')?.parentElement;
       if (row && !row.querySelector('[data-known-toggle]')) row.insertAdjacentHTML('afterbegin', knownBtn(txt));
     });
     updateKnowBadge();
@@ -385,6 +385,12 @@
     document.getElementById('backupLaterBtn').onclick = () => { localStorage.setItem(SNOOZE, String(Date.now() + DAY)); document.getElementById('backupBanner')?.remove(); };
   }
   setTimeout(checkBackupReminder, 4000);
+
+  // ===== 6) Məlumatların itməməsi: bağlananda dərhal saxla + daimi yaddaş icazəsi =====
+  const flush = () => { try { saveStateAsync(); } catch (e) {} saveKnown(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  window.addEventListener('pagehide', flush);
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => { if (!p) navigator.storage.persist(); }); } catch (e) {}
 
   markKnown();
   if (state.activeTab === 'analysis') renderRepeated();

@@ -777,7 +777,20 @@
               }
             } else {
               const txt = new TextDecoder('utf-8').decode(rawBuf);
-              const chunks = txt.split(/\n{2,}/).filter(Boolean);
+              // Böyük mətni ~2500 simvolluq səhifələrə böl (abzas/sətir sərhədində)
+              const parts = txt.split(/\n+/).map(t => t.trim()).filter(Boolean);
+              const chunks = [];
+              let cur = '';
+              parts.forEach(part => {
+                if (cur && (cur.length + part.length) > 2500) { chunks.push(cur); cur = ''; }
+                if (part.length > 2500) {
+                  const sents = part.match(/[^.!?…]+[.!?…]*\s*/g) || [part];
+                  sents.forEach(sn => { if (cur && cur.length + sn.length > 2500) { chunks.push(cur); cur = ''; } cur += sn; });
+                } else {
+                  cur += (cur ? '\n' : '') + part;
+                }
+              });
+              if (cur.trim()) chunks.push(cur);
               pages = chunks.length
                 ? chunks.map((t, idx) => ({ page: idx + 1, text: t.trim() }))
                 : [{ page: 1, text: txt.trim() || '(Boş fayl)' }];
