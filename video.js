@@ -16,7 +16,14 @@
   const pair = () => getPair();
   const TL_KEY = 'qda_vid_tl';
   const tgtLang = () => localStorage.getItem(TL_KEY) || 'az';
-  const trPair = () => { const src = pair().split('|')[0] || 'de'; let t = tgtLang(); if (t === src) t = src === 'en' ? 'az' : 'en'; return src + '|' + t; };
+  // Videonun dili altyazıdan avtomatik təyin olunur (RU/EN/DE...), sənədin dil cütündən asılı deyil
+  const vidSrc = () => (cur && cur.lang) || pair().split('|')[0] || 'de';
+  function detectVidLang() {
+    if (!cur || !cues.length) return;
+    const g = window.qdaLang?.guess(cues.slice(0, 200).map(c => c.t).join(' '));
+    if (g && g !== cur.lang) { cur.lang = g; saveLib(); }
+  }
+  const trPair = () => { const src = vidSrc(); let t = tgtLang(); if (t === src) t = src === 'en' ? 'az' : 'en'; return src + '|' + t; };
   const knownBtnHtml = (text) => window.qdaKnown ? window.qdaKnown.btn(text, 'shrink-0') : '';
 
   // ---------- Altyazı oxuma (SRT / VTT / transkript) ----------
@@ -398,7 +405,7 @@
     const hits = [];
     let total = 0;
     cues.forEach((c, i) => { const n = (c.t.match(rx) || []).length; if (n) { hits.push(i); total += n; } });
-    const src = pair().split('|')[0] || 'de';
+    const src = vidSrc();
     const langs = ['az', 'ru', 'tr', 'en', 'de'].filter(l => l !== src);
     panel.classList.remove('hidden');
     panel.classList.add('vid-sheet');
@@ -435,7 +442,7 @@
       <div class="vid-close-bar"><button type="button" data-vw="close">✕ Bağla</button></div>`;
     panel.scrollTop = 0;
     panel.dataset.word = word;
-    if (document.getElementById('autoSpeakToggle')?.checked) speakText(word, pair());
+    if (document.getElementById('autoSpeakToggle')?.checked) speakText(word, vidSrc() + '|az');
     langs.forEach(async (l) => {
       const tr = await fetchTranslation(word, `${src}|${l}`);
       const el = panel.querySelector(`[data-vw-tr="${l}"]`);
@@ -460,7 +467,7 @@
     if (!f) return;
     let rec = lib.find(x => x.type === 'local' && x.fileName === f.name);
     if (!rec) rec = { id: 'lc_' + Date.now(), type: 'local', fileName: f.name, title: f.name.replace(/\.[^.]+$/, ''), cues: [], offset: 0, lastTime: 0, added: Date.now() };
-    cur = rec; cues = rec.cues || []; activeIdx = -1;
+    cur = rec; cues = rec.cues || []; activeIdx = -1; if (!cur.lang) detectVidLang();
     $('vidOffset').textContent = (rec.offset || 0).toFixed(1) + 's';
     upsert(rec); openLocal(f); renderCues(); updateSubInfo();
     showToast(cues.length ? 'Video açıldı — altyazı yadda idi' : 'Video açıldı. İndi ② Altyazı faylını seçin');
@@ -472,7 +479,7 @@
       cur = { id: 'sub_' + Date.now(), type: 'none', title: (name || 'Altyazı').replace(/\.[^.]+$/, ''), cues: [], offset: 0, lastTime: 0, added: Date.now() };
     }
     if (name && /^YouTube: /.test(cur.title)) cur.title = name.replace(/\.(srt|vtt|txt)$/i, '').replace(/^\[[^\]]*\]\s*/, '').slice(0, 80);
-    cur.cues = parsed; cues = parsed; activeIdx = -1;
+    cur.cues = parsed; cues = parsed; activeIdx = -1; cur.lang = ''; detectVidLang();
     upsert(cur); renderCues(); updateSubInfo();
     showToast(`✅ ${parsed.length} cümlə yükləndi. Sözə toxunun!`);
     $('vidCuesCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -577,10 +584,10 @@
     const act = b.dataset.vw;
     if (act === 'close') { panel.classList.add('hidden'); return; }
     if (act === 'save') addWordToVocab(word, '', cues[ci]?.t || cues.find(c => wordRegex(word).test(c.t))?.t || '');
-    else if (act === 'speak') speakText(word, pair());
+    else if (act === 'speak') speakText(word, vidSrc() + '|az');
     else if (act === 'copy') copyToClipboard(word, 'Kopyalandı');
     else if (act === 'play') playCue(ci);
-    else if (act === 'cspeak') speakText(cues[ci].t, pair());
+    else if (act === 'cspeak') speakText(cues[ci].t, vidSrc() + '|az');
     else if (act === 'ctr') {
       const out = cueEl.querySelector('[data-vw-out]');
       out.classList.remove('hidden'); out.textContent = 'Tərcümə edilir...';

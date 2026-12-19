@@ -26,6 +26,70 @@
     const best = Object.entries(sc).sort((a, b) => b[1] - a[1])[0];
     return best && best[1] > 0 ? best[0] : null;
   }
+  // ===== Hər mətnin (söz/cümlə) dilini ayrıca təyin etmək — ikidilli kitablar üçün =====
+  const CYR = /[а-яё]/i;
+  function latinFallback() {
+    const a = document.getElementById('analysisLangFilter')?.value;
+    if (a && a !== 'all' && a !== 'ru') return a;
+    return 'de';
+  }
+  function langScores(t) {
+    const sc = { de: 0, en: 0, tr: 0, az: 0 };
+    (t.match(/\p{L}+/gu) || []).forEach(w => {
+      if (/ə/.test(w)) sc.az += 2;
+      if (/[äöüß]/.test(w)) sc.de += 2;
+      if (/[ğış]/.test(w)) { sc.tr += 1; sc.az += 1; }
+      let inDe = false, inEn = false;
+      try { inDe = DE_CORE_WORDS.has(w); inEn = EN_CORE_WORDS.has(w); } catch (e) {}
+      if (inDe && !inEn) sc.de += 1;
+      if (inEn && !inDe) sc.en += 1;
+      if (/^(ve|için|ile|çok|ama|değil|gibi|daha)$/.test(w)) sc.tr += 1;
+      if (/^(və|üçün|ilə|çox|amma|deyil|kimi|daha)$/.test(w)) sc.az += 1;
+    });
+    return sc;
+  }
+  function detectSrc(text, src) {
+    const t = String(text || '').trim().toLowerCase();
+    if (!t) return src;
+    if (CYR.test(t)) return 'ru';
+    const sc = langScores(t);
+    if (src === 'ru') {
+      const b = Object.entries(sc).sort((x, y) => y[1] - x[1])[0];
+      return b[1] > 0 ? b[0] : latinFallback();
+    }
+    const words = t.match(/\p{L}+/gu) || [];
+    const best = Object.entries(sc).sort((x, y) => y[1] - x[1])[0];
+    if (words.length <= 2) {
+      if (best[1] > 0 && best[0] !== src && (sc[src] || 0) === 0) {
+        if ((best[0] === 'tr' || best[0] === 'az') && (src === 'tr' || src === 'az')) return src;
+        return best[0];
+      }
+      return src;
+    }
+    if (best[0] !== src && best[1] >= 2 && best[1] >= (sc[src] || 0) + 2) return best[0];
+    return src;
+  }
+  const _fetchTr = fetchTranslation;
+  window.fetchTranslation = fetchTranslation = async function (text, langPair) {
+    const [s0, tg] = String(langPair || 'de|az').split('|');
+    const s1 = detectSrc(text, s0);
+    if (s1 === tg) return String(text || '').trim();
+    return _fetchTr(text, s1 + '|' + tg);
+  };
+  const _speak = speakText;
+  window.speakText = speakText = function (text, langPair) {
+    const [s0, tg] = String(langPair || 'de|az').split('|');
+    return _speak(text, detectSrc(text, s0) + '|' + (tg || 'az'));
+  };
+  window.qdaLang = { guess: (t) => guessLang(t), detect: detectSrc };
+  // Analiz dil filtrini yadda saxla
+  (() => {
+    const sel = document.getElementById('analysisLangFilter'); if (!sel) return;
+    const v = localStorage.getItem('qda_analysis_lang');
+    if (v && [...sel.options].some(o => o.value === v)) sel.value = v;
+    sel.addEventListener('change', () => { localStorage.setItem('qda_analysis_lang', sel.value); try { updateKnowBadge(); } catch (e) {} });
+  })();
+
   const langOf = (k) => knownLang[k] || guessLang(k) || 'de';
   const docLangCache = new Map();
   function docLang(d) {
@@ -52,15 +116,16 @@
   // ===== 1) 4 dildə birdən tərcümə + "Bilirəm" düyməsi =====
   function multiRowHtml(id, word) {
     const isKnown = known.has(norm(word));
+    const wsrc = detectSrc(word, srcLang());
     return `<div id="${id}" class="flex flex-wrap items-center gap-1 pt-1" data-ml-word="${escapeHtml(word)}">
-      ${LANGS.filter(l => l !== srcLang()).map(l => `<span class="ml-chip"><b>${l}</b><span data-ml-out="${l}">…</span></span>`).join('')}
+      ${LANGS.filter(l => l !== wsrc).map(l => `<span class="ml-chip"><b>${l}</b><span data-ml-out="${l}">…</span></span>`).join('')}
       ${knownBtn(word)}
     </div>`;
   }
 
   async function fillMulti(el) {
     const word = el.dataset.mlWord;
-    const src = srcLang();
+    const src = detectSrc(word, srcLang());
     await Promise.all(LANGS.filter(l => l !== src).map(async (l) => {
       const out = el.querySelector(`[data-ml-out="${l}"]`);
       const tr = await fetchTranslation(word, `${src}|${l}`);
@@ -187,7 +252,7 @@
       viewer.insertAdjacentHTML('beforebegin', '<div id="knowPctBadge" class="cursor-pointer mx-4 mt-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"></div>');
       badge = document.getElementById('knowPctBadge');
     }
-    const tokens = (getAllText(doc).toLowerCase().match(/\p{L}{2,}/gu) || []);
+    const tokens = (getAllText(doc).toLowerCase().match(/\p{L}{2,}/gu) || []).filter(t => { try { return matchesAnalysisLanguage(t); } catch (e) { return true; } });
     const uniq = new Set(tokens);
     const kTok = tokens.filter(t => known.has(t)).length;
     const kUniq = [...uniq].filter(t => known.has(t)).length;
