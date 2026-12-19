@@ -3,7 +3,36 @@
   const KNOWN_KEY = 'qda_known_words_v1';
   let known = new Set();
   try { known = new Set(JSON.parse(localStorage.getItem(KNOWN_KEY) || '[]')); } catch (e) {}
-  const saveKnown = () => { try { localStorage.setItem(KNOWN_KEY, JSON.stringify([...known])); } catch (e) {} };
+  const KLANG_KEY = 'qda_known_lang_v1';
+  let knownLang = {};
+  try { knownLang = JSON.parse(localStorage.getItem(KLANG_KEY) || '{}') || {}; } catch (e) {}
+  const saveKnown = () => { try { localStorage.setItem(KNOWN_KEY, JSON.stringify([...known])); localStorage.setItem(KLANG_KEY, JSON.stringify(knownLang)); } catch (e) {} };
+  // Mətnin dilini təxmin et (köhnə qeydlər və sənədlər üçün)
+  function guessLang(text) {
+    const t = String(text || '').toLowerCase();
+    if (/[а-яё]/.test(t)) return 'ru';
+    const ws = t.match(/\p{L}+/gu) || [];
+    const sc = { de: 0, en: 0, tr: 0, az: 0 };
+    ws.forEach(w => {
+      if (/ə/.test(w)) sc.az += 2;
+      if (/[äöüß]/.test(w) && !/[ğışç]/.test(w)) sc.de += 2;
+      if (/[ğış]/.test(w)) { sc.tr += 1; sc.az += 1; }
+      try { if (DE_CORE_WORDS.has(w)) sc.de += 1; } catch (e) {}
+      try { if (EN_CORE_WORDS.has(w)) sc.en += 1; } catch (e) {}
+      if (/^(the|and|is|are|of|to|in|that|it|you|with|for|this|was|have)$/.test(w)) sc.en += 1;
+      if (/^(ve|bir|bu|için|ile|da|de|çok|ne|ama)$/.test(w)) sc.tr += 1;
+      if (/^(və|bir|bu|üçün|ilə|da|də|çox|nə|amma)$/.test(w)) sc.az += 1;
+    });
+    const best = Object.entries(sc).sort((a, b) => b[1] - a[1])[0];
+    return best && best[1] > 0 ? best[0] : null;
+  }
+  const langOf = (k) => knownLang[k] || guessLang(k) || 'de';
+  const docLangCache = new Map();
+  function docLang(d) {
+    const key = d.id + ':' + d.pages.length;
+    if (!docLangCache.has(key)) docLangCache.set(key, guessLang(d.pages.slice(0, 5).map(p => p.text).join(' ').slice(0, 6000)) || 'de');
+    return docLangCache.get(key);
+  }
   const LANGS = ['az', 'ru', 'tr', 'en', 'de'];
   const srcLang = () => (getPair().split('|')[0] || 'de');
   const norm = (w) => String(w || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!?…;:,"“”„'»«]+$/g, '').trim();
@@ -78,7 +107,8 @@
     e.stopPropagation();
     const k = norm(btn.dataset.knownToggle);
     if (!k || k === '-') return;
-    if (known.has(k)) known.delete(k); else known.add(k);
+    if (known.has(k)) { known.delete(k); delete knownLang[k]; }
+    else { known.add(k); knownLang[k] = /[а-яё]/.test(k) ? 'ru' : (guessLang(k) && /\s/.test(k) ? guessLang(k) : srcLang()); }
     saveKnown();
     const on = known.has(k);
     document.querySelectorAll('[data-known-toggle]').forEach(b => {
@@ -93,6 +123,44 @@
     const short = k.length > 40 ? k.slice(0, 40) + '…' : k;
     showToast(on ? `✓ "${short}" bilinənlərə əlavə olundu` : `"${short}" bilinənlərdən çıxarıldı`);
   }, true);
+
+  // ===== Görünən dil seçimi (telefon üçün) + bütün seçimlərin eyniləşdirilməsi =====
+  const PAIR_SELECTS = ['translateLangPair', 'kwicLangPair', 'globalFloatLang', 'translateModalLang'];
+  const PAIR_KEY = 'qda_pair_v1';
+  function setPairEverywhere(pair, silent) {
+    [...PAIR_SELECTS, 'docLangPair'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (![...el.options].some(o => o.value === pair)) el.insertAdjacentHTML('beforeend', `<option value="${pair}">${pair.replace('|', ' → ').toUpperCase()}</option>`);
+      el.value = pair;
+    });
+    try { localStorage.setItem(PAIR_KEY, pair); } catch (e) {}
+    if (!silent) showToast(`Tərcümə dili: ${pair.replace('|', ' → ').toUpperCase()}`);
+  }
+  (function addDocLangSelect() {
+    const tog = document.getElementById('tapTranslateToggle')?.closest('label');
+    const src = document.getElementById('translateLangPair');
+    if (!tog || !src || document.getElementById('docLangPair')) return;
+    tog.insertAdjacentHTML('afterend', `<select id="docLangPair" title="Tərcümə dili" class="px-1.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-800 text-[11px] font-semibold focus:outline-none">${src.innerHTML}</select>`);
+    document.getElementById('docLangPair').addEventListener('change', (e) => setPairEverywhere(e.target.value));
+    PAIR_SELECTS.forEach(id => document.getElementById(id)?.addEventListener('change', (e) => setPairEverywhere(e.target.value, true)));
+    const saved = localStorage.getItem(PAIR_KEY);
+    setPairEverywhere(saved && [...src.options].some(o => o.value === saved) ? saved : src.value, true);
+  })();
+  // Sənəd açılanda dilini avtomatik təyin et
+  let lastAutoDoc = null;
+  function autoPairForDoc() {
+    const doc = state.docs.find(d => d.id === state.activeDocId);
+    if (!doc || doc.id === lastAutoDoc) return;
+    lastAutoDoc = doc.id;
+    const dl = docLang(doc);
+    const cur = getPair();
+    const [cs, ct] = cur.split('|');
+    if (!dl || dl === cs) return;
+    const opts = [...document.getElementById('translateLangPair').options].map(o => o.value);
+    const target = [`${dl}|${ct}`, `${dl}|az`, `${dl}|tr`, `${dl}|en`].find(x => opts.includes(x) && x.split('|')[0] !== x.split('|')[1]);
+    if (target) setPairEverywhere(target);
+  }
 
   // ===== 2) Bilinən sözləri rəngləmək + mətni bilmə faizi =====
   function markKnown() {
@@ -135,6 +203,7 @@
   const origViewer = window.renderDocViewer;
   if (typeof origViewer === 'function') {
     window.renderDocViewer = renderDocViewer = function () {
+      try { autoPairForDoc(); } catch (e) {}
       const r = origViewer.apply(this, arguments);
       markKnown();
       return r;
@@ -283,12 +352,14 @@
 
   // ===== 4) "Bildiklərim" bölməsi (Dəftər tabında) =====
   let kTab = 'words';
+  let kLang = localStorage.getItem('qda_known_filter_v1') || 'all';
+  const LANG_NAMES = { all: 'Hamısı', de: '🇩🇪 DE', en: '🇬🇧 EN', ru: '🇷🇺 RU', tr: '🇹🇷 TR', az: '🇦🇿 AZ' };
   function knownStats() {
-    const all = [...known];
+    const all = [...known].filter(x => kLang === 'all' || langOf(x) === kLang);
     const words = all.filter(x => !/\s/.test(x)).sort();
     const sents = all.filter(x => /\s/.test(x)).sort();
     const tokens = [], sentAll = [];
-    state.docs.forEach(d => d.pages.forEach(p => {
+    state.docs.filter(d => kLang === 'all' || docLang(d) === kLang).forEach(d => d.pages.forEach(p => {
       (p.text.toLowerCase().match(/\p{L}{2,}/gu) || []).forEach(t => tokens.push(t));
       splitIntoSentences(p.text).forEach(x => sentAll.push(norm(x)));
     }));
@@ -314,6 +385,7 @@
           </div>
         </div>
         <div id="storageStatus" class="mb-2 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-50 text-slate-600 border border-slate-200">Yaddaş yoxlanılır...</div>
+        <div id="knownLangFilter" class="flex flex-wrap gap-1 mb-2"></div>
         <div id="knownStats" class="grid grid-cols-2 gap-2 mb-3"></div>
         <div class="flex gap-1 mb-2">
           <button type="button" data-ktab="words" class="ktab flex-1 text-xs font-semibold py-1.5 rounded-lg"></button>
@@ -325,9 +397,11 @@
       card = document.getElementById('knownCard');
       const listText = () => { const st = knownStats(); return (kTab === 'words' ? st.words : st.sents).join('\n'); };
       document.getElementById('knownCopyBtn').onclick = () => { const t = listText(); t ? copyToClipboard(t, 'Siyahı kopyalandı') : showToast('Siyahı boşdur'); };
-      document.getElementById('knownShareBtn').onclick = () => exportTextAsFileOrShare(listText(), kTab === 'words' ? 'bildiyim_sozler.txt' : 'bildiyim_cumleler.txt', 'Bildiklərim');
+      document.getElementById('knownShareBtn').onclick = () => exportTextAsFileOrShare(listText(), `bildiyim_${kTab === 'words' ? 'sozler' : 'cumleler'}${kLang !== 'all' ? '_' + kLang : ''}.txt`, 'Bildiklərim');
       document.getElementById('knownSearch').oninput = () => renderKnownCard();
       card.addEventListener('click', async (e) => {
+        const lf = e.target.closest('[data-klang]');
+        if (lf) { kLang = lf.dataset.klang; localStorage.setItem('qda_known_filter_v1', kLang); renderKnownCard(); return; }
         const t = e.target.closest('[data-ktab]');
         if (t) { kTab = t.dataset.ktab; renderKnownCard(); return; }
         const b = e.target.closest('[data-kact]');
@@ -336,7 +410,7 @@
         const text = row.dataset.kitem;
         if (b.dataset.kact === 'speak') speakText(text, getPair());
         else if (b.dataset.kact === 'del') {
-          known.delete(text); saveKnown(); markKnown(); renderKnownCard();
+          known.delete(text); delete knownLang[text]; saveKnown(); markKnown(); renderKnownCard();
           showToast('Bilinənlərdən çıxarıldı');
         } else if (b.dataset.kact === 'tr') {
           const out = row.querySelector('[data-kout]');
@@ -346,12 +420,16 @@
       });
     }
     updateStorageStatus();
+    const counts = { all: known.size };
+    [...known].forEach(x => { const l = langOf(x); counts[l] = (counts[l] || 0) + 1; });
+    document.getElementById('knownLangFilter').innerHTML = Object.keys(LANG_NAMES).filter(l => l === 'all' || counts[l] || l === kLang).map(l => `
+      <button type="button" data-klang="${l}" class="text-[11px] font-semibold px-2.5 py-1 rounded-full border ${l === kLang ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200'}">${LANG_NAMES[l]} <span class="opacity-70">${counts[l] || 0}</span></button>`).join('');
     const st = knownStats();
     const box = (label, big, small) => `<div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-100"><p class="text-[10px] text-emerald-700">${label}</p><p class="text-lg font-bold text-emerald-900 leading-tight">${big}</p><p class="text-[10px] text-emerald-700">${small}</p></div>`;
     document.getElementById('knownStats').innerHTML =
-      box('Bildiyim sözlər', st.words.length, `Mətnlərdəki fərqli sözlərin ${st.uPct}%-i (${st.kUniq}/${st.uniq})`) +
-      box('Bildiyim cümlə / ifadə', st.sents.length, `Mətnlərdəki cümlələrin ${st.sPct}%-i (${st.kSent}/${st.sTotal})`) +
-      `<div class="col-span-2 p-2.5 rounded-lg bg-emerald-600 text-white"><div class="flex justify-between text-xs font-semibold mb-1"><span>Bütün mətnlərin bilinən hissəsi</span><span>${st.wPct}%</span></div><div class="h-1.5 rounded-full bg-emerald-800/40 overflow-hidden"><div class="h-full bg-white" style="width:${st.wPct}%"></div></div></div>`;
+      box(`Bildiyim sözlər${kLang !== 'all' ? ' · ' + kLang.toUpperCase() : ''}`, st.words.length, `Mətnlərdəki fərqli sözlərin ${st.uPct}%-i (${st.kUniq}/${st.uniq})`) +
+      box(`Bildiyim cümlə / ifadə${kLang !== 'all' ? ' · ' + kLang.toUpperCase() : ''}`, st.sents.length, `Mətnlərdəki cümlələrin ${st.sPct}%-i (${st.kSent}/${st.sTotal})`) +
+      `<div class="col-span-2 p-2.5 rounded-lg bg-emerald-600 text-white"><div class="flex justify-between text-xs font-semibold mb-1"><span>${kLang === 'all' ? 'Bütün mətnlərin' : kLang.toUpperCase() + ' mətnlərin'} bilinən hissəsi</span><span>${st.wPct}%</span></div><div class="h-1.5 rounded-full bg-emerald-800/40 overflow-hidden"><div class="h-full bg-white" style="width:${st.wPct}%"></div></div></div>`;
     card.querySelectorAll('[data-ktab]').forEach(b => {
       const on = b.dataset.ktab === kTab;
       b.textContent = b.dataset.ktab === 'words' ? `Sözlər (${st.words.length})` : `Cümlələr / ifadələr (${st.sents.length})`;
@@ -404,7 +482,7 @@
   // Yedəkdə (JSON) bilinən sözlər də olsun
   window.qdaKnownWords = {
     get: () => [...known],
-    merge: (arr) => { (arr || []).forEach(x => known.add(norm(x))); saveKnown(); markKnown(); if (state.activeTab === 'known') renderKnownCard(); }
+    merge: (arr, langs) => { (arr || []).forEach(x => { const k = norm(x); known.add(k); if (langs && langs[k] && !knownLang[k]) knownLang[k] = langs[k]; }); saveKnown(); markKnown(); if (state.activeTab === 'known') renderKnownCard(); }
   };
 
   // ===== 5) Yedək: JSON (Bildiklərim daxil) + həftəlik xatırlatma =====
@@ -414,7 +492,7 @@
 
   window.qdaBackup = async function () {
     const payload = { app: 'QDA Studio', version: 5, exportedAt: new Date().toISOString(),
-      docs: state.docs, codes: state.codes, segments: state.segments, vocab: state.vocab || [], known: [...known] };
+      docs: state.docs, codes: state.codes, segments: state.segments, vocab: state.vocab || [], known: [...known], knownLang };
     const d = new Date();
     const name = `qda_yedek_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
     const text = JSON.stringify(payload);
