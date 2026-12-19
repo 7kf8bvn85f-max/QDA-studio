@@ -97,7 +97,8 @@
       </div>
     </div>
 
-    <div id="vidPlayerWrap" class="hidden bg-black rounded-xl overflow-hidden sticky top-0 z-20">
+    <div id="vidSpacer" class="hidden"></div>
+    <div id="vidPlayerWrap" class="hidden bg-black rounded-xl overflow-hidden">
       <div class="relative w-full" style="padding-top:56.25%"><div id="vidYt" class="absolute inset-0"></div>
         <video id="vidLocal" class="hidden absolute inset-0 w-full h-full bg-black" playsinline controls></video></div>
       <div class="flex items-center justify-between gap-1 px-2 py-1.5 bg-slate-900 text-white text-xs">
@@ -110,6 +111,7 @@
       <div class="flex items-center justify-between gap-1 px-2 pb-1.5 bg-slate-900 text-white text-[11px]">
         <button type="button" data-vc="loop" id="vidLoopBtn" class="px-2 py-1 rounded bg-slate-700">🔁 Cümləni təkrarla</button>
         <button type="button" data-vc="speed" id="vidSpeedBtn" class="px-2 py-1 rounded bg-slate-700">1x</button>
+        <button type="button" data-vc="pin" id="vidPinBtn" class="px-2 py-1 rounded bg-emerald-600">📌</button>
         <span class="flex items-center gap-1">Sinxron
           <button type="button" data-vc="offm" class="px-1.5 py-1 rounded bg-slate-700">−</button>
           <span id="vidOffset">0.0s</span>
@@ -135,7 +137,12 @@
   document.head.insertAdjacentHTML('beforeend', `<style>
     .vid-cue{display:flex;gap:8px;padding:6px 8px;border-radius:8px;border:1px solid #f1f5f9;background:#f8fafc;cursor:pointer}
     .vid-cue.active{background:#eef2ff;border-color:#a5b4fc;box-shadow:inset 3px 0 0 #6366f1}
-    .vid-cue .vt{font-size:10px;font-weight:700;color:#6366f1;min-width:38px;padding-top:2px}
+    .vid-cue .vt{font-size:11px;font-weight:700;color:#fff;background:#6366f1;border-radius:6px;padding:3px 6px;height:fit-content;white-space:nowrap}
+    #vidPlayerWrap.vid-fixed{position:fixed;top:0;left:0;right:0;z-index:45;border-radius:0;max-width:48rem;margin:0 auto;padding-top:env(safe-area-inset-top);box-shadow:0 6px 18px rgba(0,0,0,.35)}
+    #tab-video .vid-cue, #vidCuesCard{scroll-margin-top:calc(var(--vidH,0px) + 8px)}
+    #vidWordPanel.vid-sheet{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));z-index:44;max-width:48rem;margin:0 auto;
+      max-height:calc(100vh - var(--vidH,0px) - 80px - env(safe-area-inset-bottom));overflow-y:auto;border-radius:16px 16px 0 0;box-shadow:0 -8px 24px rgba(15,23,42,.25)}
+    @media (min-width:1024px){#vidWordPanel.vid-sheet{bottom:0}}
     .vid-cue p{font-size:13px;line-height:1.45;color:#1e293b}
     #vidNowLine .tap-word{cursor:pointer}
   </style>`);
@@ -251,7 +258,7 @@
     const q = ($('vidSearch').value || '').trim().toLowerCase();
     $('vidCues').innerHTML = cues.map((c, i) => (q && !c.t.toLowerCase().includes(q)) ? '' : `
       <div class="vid-cue ${i === activeIdx ? 'active' : ''}" data-cue="${i}">
-        <span class="vt">${fmt(c.s)}</span><p>${wrapWordsForTap(escapeHtml(c.t))}</p>
+        <span class="vt">▶ ${fmt(c.s)}</span><p>${wrapWordsForTap(escapeHtml(c.t))}</p>
       </div>`).join('');
   }
   function setActive(i) {
@@ -273,6 +280,23 @@
     setActive(i);
     seek(c.s + (cur?.offset || 0) - 0.15);
   }
+
+  // ---------- Videonu yuxarıda sabitləmək ----------
+  let pinned = localStorage.getItem('qda_vid_pin') !== '0';
+  function layoutPin() {
+    const wrap = $('vidPlayerWrap'), sp = $('vidSpacer');
+    const on = pinned && !wrap.classList.contains('hidden') && state.activeTab === 'video';
+    wrap.classList.toggle('vid-fixed', on);
+    if (on) {
+      const h = wrap.offsetHeight;
+      sp.style.height = h + 'px'; sp.classList.remove('hidden');
+      document.documentElement.style.setProperty('--vidH', h + 'px');
+    } else { sp.classList.add('hidden'); document.documentElement.style.setProperty('--vidH', '0px'); }
+    const pb = $('vidPinBtn'); if (pb) pb.className = `px-2 py-1 rounded ${pinned ? 'bg-emerald-600' : 'bg-slate-700'}`;
+  }
+  new ResizeObserver(() => layoutPin()).observe($('vidPlayerWrap'));
+  window.addEventListener('resize', layoutPin);
+  new MutationObserver(layoutPin).observe($('vidPlayerWrap'), { attributes: true, attributeFilter: ['class'] });
 
   // Zaman izləyicisi
   let saveTick = 0;
@@ -303,7 +327,9 @@
     const src = pair().split('|')[0] || 'de';
     const langs = ['az', 'ru', 'tr', 'en', 'de'].filter(l => l !== src);
     panel.classList.remove('hidden');
+    panel.classList.add('vid-sheet');
     panel.innerHTML = `
+      <div class="w-10 h-1 rounded-full bg-slate-300 mx-auto -mt-1 mb-1"></div>
       <div class="flex items-start justify-between gap-2">
         <div><p class="text-base font-bold text-slate-900">${escapeHtml(word)}</p>
           <p class="text-[11px] text-indigo-700 font-semibold">${total}× • ${hits.length} cümlədə (bu videoda)</p></div>
@@ -426,7 +452,7 @@
     const row = e.target.closest('[data-cue]');
     if (!row) return;
     const i = +row.dataset.cue;
-    if (w) { showWord((w.dataset.tapWord || w.textContent).trim(), i); $('vidWordPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
+    if (w) { showWord((w.dataset.tapWord || w.textContent).trim(), i); return; }
     playCue(i);
   };
   $('vidNowLine').onclick = (e) => {
@@ -499,6 +525,7 @@
   window.switchTab = switchTab = function (tab) {
     const r = origSwitch2.apply(this, arguments);
     if (tab === 'video' && cur && cur.type === 'yt' && !ytPlayer) openYt(cur.ytId);
+    setTimeout(layoutPin, 30);
     return r;
   };
   window.__qdaVideo = { parseSubs, ytIdFrom, get cues() { return cues; }, get cur() { return cur; } };
