@@ -258,7 +258,7 @@
     const q = ($('vidSearch').value || '').trim().toLowerCase();
     $('vidCues').innerHTML = cues.map((c, i) => (q && !c.t.toLowerCase().includes(q)) ? '' : `
       <div class="vid-cue ${i === activeIdx ? 'active' : ''}" data-cue="${i}">
-        <span class="vt">▶ ${fmt(c.s)}</span><p>${wrapWordsForTap(escapeHtml(c.t))}</p>
+        <span class="vt">▶ ${fmt(c.s)}</span><div class="flex-1 min-w-0"><p>${wrapWordsForTap(escapeHtml(c.t))}</p><p data-cue-tr class="${c.tr && c.trOpen ? '' : 'hidden'} text-[12px] text-emerald-800 mt-0.5">${escapeHtml(c.tr || '')}</p></div><button type="button" data-cue-trbtn class="shrink-0 self-start text-[10px] font-semibold px-1.5 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
       </div>`).join('');
   }
   function setActive(i) {
@@ -446,12 +446,26 @@
     showToast('Altyazı Sənədlərə əlavə olundu — Analiz bölməsində tezliyə baxa bilərsiniz');
   };
 
+  async function translateCue(i, row) {
+    const c = cues[i]; if (!c) return;
+    const out = row.querySelector('[data-cue-tr]');
+    if (c.tr && !out.classList.contains('hidden')) { out.classList.add('hidden'); c.trOpen = false; saveLib(); return; }
+    out.classList.remove('hidden'); c.trOpen = true;
+    if (!c.tr) {
+      out.textContent = 'Tərcümə edilir...';
+      const tr = await fetchTranslation(c.t, pair());
+      c.tr = tr || ''; out.textContent = tr || 'Tərcümə tapılmadı';
+    } else out.textContent = c.tr;
+    saveLib();
+  }
+
   // Altyazı siyahısında toxunuş
   $('vidCues').onclick = (e) => {
     const w = e.target.closest('.tap-word');
     const row = e.target.closest('[data-cue]');
     if (!row) return;
     const i = +row.dataset.cue;
+    if (e.target.closest('[data-cue-trbtn]')) { translateCue(i, row); return; }
     if (w) { showWord((w.dataset.tapWord || w.textContent).trim(), i); return; }
     playCue(i);
   };
