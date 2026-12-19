@@ -1,0 +1,203 @@
+// QDA Studio — əlavə funksiyalar: 4 dildə tərcümə, "Bilirəm" + bilmə faizi, təkrarlanan cümlələr
+(function () {
+  const KNOWN_KEY = 'qda_known_words_v1';
+  let known = new Set();
+  try { known = new Set(JSON.parse(localStorage.getItem(KNOWN_KEY) || '[]')); } catch (e) {}
+  const saveKnown = () => { try { localStorage.setItem(KNOWN_KEY, JSON.stringify([...known])); } catch (e) {} };
+  const LANGS = ['az', 'ru', 'tr', 'en', 'de'];
+  const srcLang = () => (getPair().split('|')[0] || 'de');
+  const norm = (w) => String(w || '').trim().toLowerCase();
+
+  document.head.insertAdjacentHTML('beforeend', `<style>
+    .tap-word.known-word{color:#047857;text-decoration:underline dotted #10b981}
+    .ml-chip{display:inline-flex;gap:3px;align-items:baseline;font-size:11px;padding:2px 6px;border-radius:6px;background:#fff;border:1px solid #e2e8f0}
+    .ml-chip b{font-size:9px;color:#6366f1;text-transform:uppercase}
+  </style>`);
+
+  // ===== 1) 4 dildə birdən tərcümə + "Bilirəm" düyməsi =====
+  function multiRowHtml(id, word) {
+    const isKnown = known.has(norm(word));
+    return `<div id="${id}" class="flex flex-wrap items-center gap-1 pt-1" data-ml-word="${escapeHtml(word)}">
+      ${LANGS.filter(l => l !== srcLang()).map(l => `<span class="ml-chip"><b>${l}</b><span data-ml-out="${l}">…</span></span>`).join('')}
+      <button type="button" data-known-toggle="${escapeHtml(word)}" class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${isKnown ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-700 border-emerald-300'}">${isKnown ? '✓ Bilirəm' : '+ Bilirəm'}</button>
+    </div>`;
+  }
+
+  async function fillMulti(el) {
+    const word = el.dataset.mlWord;
+    const src = srcLang();
+    await Promise.all(LANGS.filter(l => l !== src).map(async (l) => {
+      const out = el.querySelector(`[data-ml-out="${l}"]`);
+      const tr = await fetchTranslation(word, `${src}|${l}`);
+      if (out && el.isConnected && el.dataset.mlWord === word) out.textContent = tr || '—';
+    }));
+  }
+
+  function showMulti(afterEl, id, word) {
+    if (!afterEl || !word) return;
+    document.getElementById(id)?.remove();
+    afterEl.insertAdjacentHTML('afterend', multiRowHtml(id, word));
+    fillMulti(document.getElementById(id));
+  }
+
+  // Sənəddə sözə toxunanda (mövcud işləyicidən sonra)
+  document.addEventListener('click', (e) => {
+    const w = e.target.closest('#docViewer .tap-word');
+    if (!w) return;
+    const sent = w.closest('[data-tap-sid]');
+    if (!sent) return;
+    const sid = sent.dataset.tapSid;
+    const word = (w.dataset.tapWord || w.textContent || '').trim();
+    setTimeout(() => showMulti(document.getElementById(`tapWordRow-${sid}`), `tapMulti-${sid}`, word), 0);
+  });
+
+  // KWIC-də söz seçiləndə
+  const origKWIC = window.renderKWIC;
+  if (typeof origKWIC === 'function') {
+    window.renderKWIC = renderKWIC = function (rawQuery) {
+      const r = origKWIC.apply(this, arguments);
+      const q = String(rawQuery || '').trim();
+      const sub = document.getElementById('kwicSubtitle');
+      if (q && !/\s/.test(q)) showMulti(sub, 'kwicMulti', q);
+      else document.getElementById('kwicMulti')?.remove();
+      return r;
+    };
+  }
+
+  // "Bilirəm" düyməsi
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-known-toggle]');
+    if (!btn) return;
+    e.stopPropagation();
+    const k = norm(btn.dataset.knownToggle);
+    if (known.has(k)) known.delete(k); else known.add(k);
+    saveKnown();
+    const on = known.has(k);
+    btn.textContent = on ? '✓ Bilirəm' : '+ Bilirəm';
+    btn.className = `text-[10px] font-bold px-1.5 py-0.5 rounded border ${on ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-700 border-emerald-300'}`;
+    markKnown();
+    showToast(on ? `✓ "${k}" bildiyiniz sözlərə əlavə olundu` : `"${k}" bildiyiniz sözlərdən çıxarıldı`);
+  }, true);
+
+  // ===== 2) Bilinən sözləri rəngləmək + mətni bilmə faizi =====
+  function markKnown() {
+    document.querySelectorAll('#docViewer .tap-word').forEach(el => {
+      el.classList.toggle('known-word', known.has(norm(el.dataset.tapWord || el.textContent)));
+    });
+    updateKnowBadge();
+  }
+
+  function updateKnowBadge() {
+    const viewer = document.getElementById('docViewer');
+    if (!viewer) return;
+    let badge = document.getElementById('knowPctBadge');
+    const doc = state.docs.find(d => d.id === state.activeDocId);
+    if (!doc) { badge?.remove(); return; }
+    if (!badge) {
+      viewer.insertAdjacentHTML('beforebegin', '<div id="knowPctBadge" class="mx-4 mt-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"></div>');
+      badge = document.getElementById('knowPctBadge');
+    }
+    const tokens = (getAllText(doc).toLowerCase().match(/\p{L}{2,}/gu) || []);
+    const uniq = new Set(tokens);
+    const kTok = tokens.filter(t => known.has(t)).length;
+    const kUniq = [...uniq].filter(t => known.has(t)).length;
+    const pct = tokens.length ? Math.round(kTok / tokens.length * 100) : 0;
+    badge.innerHTML = `<div class="flex items-center justify-between gap-2 mb-1"><b>Bu mətnin ${pct}%-ni bilirsiniz</b><span class="text-[10px] text-emerald-700">${kUniq} / ${uniq.size} fərqli söz</span></div>
+      <div class="h-1.5 rounded-full bg-emerald-100 overflow-hidden"><div class="h-full bg-emerald-500" style="width:${pct}%"></div></div>
+      <p class="text-[10px] text-emerald-700 mt-1">Sözə toxunun → "+ Bilirəm". Bildiyiniz sözlər yaşıl görünür.</p>`;
+  }
+
+  const origViewer = window.renderDocViewer;
+  if (typeof origViewer === 'function') {
+    window.renderDocViewer = renderDocViewer = function () {
+      const r = origViewer.apply(this, arguments);
+      markKnown();
+      return r;
+    };
+  }
+
+  // ===== 3) Təkrarlanan cümlələr =====
+  function repeatedSentences() {
+    const map = new Map();
+    state.docs.forEach(d => d.pages.forEach(p => splitIntoSentences(p.text).forEach(s => {
+      const t = s.trim();
+      if (t.split(/\s+/).length < 2) return;
+      const key = t.toLowerCase().replace(/\s+/g, ' ').replace(/[.!?…;:,"“”„'»«]+$/g, '').trim();
+      const e = map.get(key) || { text: t, count: 0, docs: new Set() };
+      e.count++; e.docs.add(d.name);
+      map.set(key, e);
+    })));
+    return [...map.values()].filter(e => e.count >= 2).sort((a, b) => b.count - a.count).slice(0, 60);
+  }
+
+  function renderRepeated() {
+    const host = document.getElementById('tab-analysis');
+    if (!host) return;
+    let card = document.getElementById('repSentCard');
+    if (!card) {
+      host.insertAdjacentHTML('beforeend', `<div id="repSentCard" class="bg-white border border-slate-200 rounded-xl p-4">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div><h3 class="text-sm font-bold text-slate-900">Təkrarlanan cümlələr</h3>
+          <p class="text-[11px] text-slate-500">Bütün sənədlərdə 2 və daha çox dəfə keçən cümlələr</p></div>
+          <div class="flex gap-1">
+            <button type="button" id="repSentCopyBtn" class="text-[11px] font-semibold px-2 py-1 rounded-lg bg-slate-100 text-slate-700">Kopyala</button>
+            <button type="button" id="repSentShareBtn" class="text-[11px] font-semibold px-2 py-1 rounded-lg bg-emerald-600 text-white">Paylaş / Fayl</button>
+          </div>
+        </div>
+        <div id="repSentList" class="space-y-1.5 max-h-[380px] overflow-y-auto scroll-thin"></div>
+      </div>`);
+      card = document.getElementById('repSentCard');
+      const asText = () => repeatedSentences().map(e => `${e.count}× ${e.text}`).join('\n');
+      document.getElementById('repSentCopyBtn').onclick = () => { const t = asText(); t ? copyToClipboard(t, 'Təkrarlanan cümlələr kopyalandı') : showToast('Təkrarlanan cümlə yoxdur'); };
+      document.getElementById('repSentShareBtn').onclick = () => exportTextAsFileOrShare(asText(), 'tekrarlanan_cumleler.txt', 'Təkrarlanan cümlələr');
+      document.getElementById('repSentList').onclick = async (e) => {
+        const b = e.target.closest('button[data-rs]');
+        if (!b) return;
+        const row = b.closest('[data-rs-text]');
+        const text = row.dataset.rsText;
+        const act = b.dataset.rs;
+        if (act === 'speak') speakText(text, getPair());
+        else if (act === 'copy') copyToClipboard(text, 'Cümlə kopyalandı');
+        else if (act === 'save') addWordToVocab(text);
+        else if (act === 'kwic') { renderKWIC(text.split(/\s+/).slice(0, 3).join(' ')); document.getElementById('kwicPanel')?.scrollIntoView({ behavior: 'smooth' }); }
+        else if (act === 'tr') {
+          const out = row.querySelector('[data-rs-out]');
+          out.classList.remove('hidden');
+          out.textContent = 'Tərcümə edilir...';
+          out.textContent = (await fetchTranslation(text, getPair())) || 'Tərcümə tapılmadı';
+        }
+      };
+    }
+    const list = repeatedSentences();
+    document.getElementById('repSentList').innerHTML = list.length ? list.map(e => `
+      <div class="p-2 rounded-lg bg-slate-50 border border-slate-100" data-rs-text="${escapeHtml(e.text)}">
+        <div class="flex items-start gap-2">
+          <span class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">${e.count}×</span>
+          <p class="text-xs text-slate-800 flex-1">${escapeHtml(e.text)}</p>
+        </div>
+        <p data-rs-out class="hidden text-xs text-emerald-800 mt-1 pl-8"></p>
+        <div class="flex flex-wrap gap-1 mt-1 pl-8">
+          <button type="button" data-rs="tr" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
+          <button type="button" data-rs="speak" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700">🔊</button>
+          <button type="button" data-rs="copy" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700">Kopyala</button>
+          <button type="button" data-rs="save" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-amber-200 text-amber-700">★ Dəftər</button>
+          <span class="text-[10px] text-slate-400 self-center">${escapeHtml([...e.docs].join(', '))}</span>
+        </div>
+      </div>`).join('') : '<p class="text-xs text-slate-400 text-center py-6">Təkrarlanan cümlə tapılmadı.</p>';
+  }
+
+  const origAnalysis = window.renderAnalysis;
+  if (typeof origAnalysis === 'function') {
+    window.renderAnalysis = renderAnalysis = function () {
+      const r = origAnalysis.apply(this, arguments);
+      try { renderRepeated(); } catch (e) {}
+      return r;
+    };
+  }
+
+  // Yedəkdə (JSON) bilinən sözlər də olsun
+  window.qdaKnownWords = { get: () => [...known], set: (arr) => { known = new Set((arr || []).map(norm)); saveKnown(); markKnown(); } };
+
+  markKnown();
+  if (state.activeTab === 'analysis') renderRepeated();
+})();

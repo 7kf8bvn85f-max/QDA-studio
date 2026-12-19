@@ -1,6 +1,6 @@
 // QDA Studio service worker: oflayn işləmək üçün tətbiq və CDN kitabxanalarını keşləyir
-const CACHE = 'qda-studio-v6';
-const APP_SHELL = ['./', './index.html', './manifest.json', './icon.svg','./app1.js','./app2.js','./app3.js','./app4.js','./app5.js','./app6.js','./fixes.js'];
+const CACHE = 'qda-studio-v7';
+const APP_SHELL = ['./', './index.html', './manifest.json', './icon.svg','./app1.js','./app2.js','./app3.js','./app4.js','./app5.js','./app6.js','./fixes.js','./features.js'];
 const CDN_HOSTS = ['cdn.tailwindcss.com', 'cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', (e) => {
@@ -26,19 +26,18 @@ self.addEventListener('fetch', (e) => {
   const isCdn = CDN_HOSTS.includes(url.hostname);
   if (!sameOrigin && !isCdn) return;
 
-  if (sameOrigin && req.mode === 'navigate') {
-    // Səhifə: əvvəl şəbəkə (yeni versiya), olmasa keş
+  if (sameOrigin) {
+    // Proqram faylları: həmişə əvvəl şəbəkə (yeni versiya dərhal gəlsin), internet yoxdursa keş
     e.respondWith(
       fetch(req).then(res => {
-        const copy = res.clone();
-        caches.open(CACHE).then(c => c.put(req, copy));
+        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
         return res;
-      }).catch(() => caches.match(req).then(r => r || caches.match('./index.html')))
+      }).catch(() => caches.match(req).then(r => r || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
     );
     return;
   }
 
-  // Statik fayllar və CDN: əvvəl keş, sonra şəbəkə
+  // CDN kitabxanaları: əvvəl keş, sonra şəbəkə
   e.respondWith(
     caches.match(req).then(cached => cached || fetch(req).then(res => {
       if (res && (res.ok || res.type === 'opaque')) {
