@@ -14,6 +14,9 @@
   let loopCue = null, loopOn = false, activeIdx = -1, autoScroll = true;
   const fmt = (sec) => { sec = Math.max(0, sec || 0); const m = Math.floor(sec / 60), s = Math.floor(sec % 60); return `${m}:${String(s).padStart(2, '0')}`; };
   const pair = () => getPair();
+  const TL_KEY = 'qda_vid_tl';
+  const tgtLang = () => localStorage.getItem(TL_KEY) || 'az';
+  const trPair = () => { const src = pair().split('|')[0] || 'de'; let t = tgtLang(); if (t === src) t = src === 'en' ? 'az' : 'en'; return src + '|' + t; };
   const knownBtnHtml = (text) => window.qdaKnown ? window.qdaKnown.btn(text, 'shrink-0') : '';
 
   // ---------- Altyazı oxuma (SRT / VTT / transkript) ----------
@@ -125,6 +128,9 @@
     <div id="vidCuesCard" class="hidden bg-white border border-slate-200 rounded-xl p-3">
       <div class="flex items-center gap-1.5 mb-2">
         <input id="vidSearch" type="search" placeholder="Altyazıda axtar..." class="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none">
+        <select id="vidTl" title="Tərcümə dili" class="text-[11px] font-bold px-1 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800">
+          <option value="az">→ AZ</option><option value="ru">→ RU</option><option value="tr">→ TR</option><option value="en">→ EN</option><option value="de">→ DE</option>
+        </select>
         <label class="text-[10px] font-semibold text-slate-600 flex items-center gap-1"><input id="vidAutoScroll" type="checkbox" checked> Izlə</label>
         <button type="button" id="vidToDocBtn" class="text-[10px] font-semibold px-2 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200" title="Altyazını Sənədlərə əlavə et (Analiz üçün)">→ Sənəd</button>
       </div>
@@ -471,15 +477,27 @@
   async function translateCue(i, row) {
     const c = cues[i]; if (!c) return;
     const out = row.querySelector('[data-cue-tr]');
-    if (c.tr && !out.classList.contains('hidden')) { out.classList.add('hidden'); c.trOpen = false; saveLib(); return; }
+    const tp = trPair();
+    if (c.tr && c.trL === tp && !out.classList.contains('hidden')) { out.classList.add('hidden'); c.trOpen = false; saveLib(); return; }
     out.classList.remove('hidden'); c.trOpen = true;
-    if (!c.tr) {
+    if (!c.tr || c.trL !== tp) {
       out.textContent = 'Tərcümə edilir...';
-      const tr = await fetchTranslation(c.t, pair());
-      c.tr = tr || ''; out.textContent = tr || 'Tərcümə tapılmadı';
+      const tr = await fetchTranslation(c.t, tp);
+      c.tr = tr || ''; c.trL = tp; out.textContent = tr || 'Tərcümə tapılmadı';
     } else out.textContent = c.tr;
     saveLib();
   }
+
+  // Tərcümə dili seçimi
+  $('vidTl').value = tgtLang();
+  $('vidTl').onchange = (e) => {
+    localStorage.setItem(TL_KEY, e.target.value);
+    // açıq tərcümələri yeni dildə yenilə
+    document.querySelectorAll('#vidCues [data-cue]').forEach(row => {
+      const c = cues[+row.dataset.cue];
+      if (c && c.trOpen && c.tr) { c.trOpen = false; c.tr = ''; translateCue(+row.dataset.cue, row); }
+    });
+  };
 
   // Altyazı siyahısında toxunuş
   $('vidCues').onclick = (e) => {
@@ -514,7 +532,7 @@
     else if (act === 'ctr') {
       const out = cueEl.querySelector('[data-vw-out]');
       out.classList.remove('hidden'); out.textContent = 'Tərcümə edilir...';
-      out.textContent = (await fetchTranslation(cues[ci].t, pair())) || 'Tərcümə tapılmadı';
+      out.textContent = (await fetchTranslation(cues[ci].t, trPair())) || 'Tərcümə tapılmadı';
     }
   };
 
