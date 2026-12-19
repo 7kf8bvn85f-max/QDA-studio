@@ -409,12 +409,34 @@
     return new RegExp(`(^|[^\\p{L}])(${safe})(?=$|[^\\p{L}])`, 'giu');
   }
   const HIT_MAX = 40;
+  let panelMore = null;
+  const moreBtnHtml = (n, shown) => n > shown ? `<div data-vw-morebox class="flex gap-1.5 justify-center py-1.5">
+      <button type="button" data-vw="more" class="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700">Daha ${Math.min(HIT_MAX, n - shown)} göstər</button>
+      <button type="button" data-vw="all" class="text-[11px] font-semibold px-3 py-1.5 rounded-full bg-white border border-slate-200 text-slate-700">Hamısı (${n})</button>
+    </div>` : '';
+  function showMoreHits(all) {
+    const panel = $('vidWordPanel');
+    if (!panelMore) return;
+    const { hits, rowHtml } = panelMore;
+    const to = all ? hits.length : Math.min(hits.length, panelMore.shown + HIT_MAX);
+    panel.querySelector('[data-vw-morebox]')?.remove();
+    panel.querySelector('[data-vw-list]').insertAdjacentHTML('beforeend', hits.slice(panelMore.shown, to).map(rowHtml).join('') + moreBtnHtml(hits.length, to));
+    panelMore.shown = to;
+  }
   // Paneldəki cümlələrdə hər söz toxunula bilir → yanında qısa tərcümə
-  function tapWords(text, word) {
+  // Sözün formaları (Hund → Hunde, Hundes; собака → собаки, собаку)
+  let formsOn = localStorage.getItem('qda_vid_forms') !== '0';
+  function makeMatcher(word) {
     const lw = (word || '').toLowerCase();
+    if (!formsOn) return (t) => t === lw;
+    const stem = lw.length >= 6 ? lw.slice(0, -2) : lw.length >= 5 ? lw.slice(0, -1) : lw;
+    return (t) => t === lw || (t.startsWith(stem) && t.length <= lw.length + 4);
+  }
+  function tapWords(text, word, match) {
+    match = match || makeMatcher(word);
     return escapeHtml(text).replace(/(<[^>]+>)|(&#?\w+;)|([^<&]+)/g, (m, tag, ent, tx) => {
       if (tag || ent) return m;
-      return tx.replace(/(\p{L}[\p{L}'’-]*)/gu, (w) => `<span class="vw-w${w.toLowerCase() === lw ? ' search-hit' : ''}">${w}</span>`);
+      return tx.replace(/(\p{L}[\p{L}'’-]*)/gu, (w) => `<span class="vw-w${match(w.toLowerCase()) ? ' search-hit' : ''}">${w}</span>`);
     });
   }
   const wordTrCache = new Map();
@@ -433,10 +455,29 @@
   }
   async function showWord(word, fromIdx) {
     const panel = $('vidWordPanel');
-    const rx = wordRegex(word);
+    const match = makeMatcher(word);
     const hits = [];
     let total = 0;
-    cues.forEach((c, i) => { const n = (c.t.match(rx) || []).length; if (n) { hits.push(i); total += n; } });
+    const forms = new Set();
+    cues.forEach((c, i) => {
+      let n = 0;
+      (c.t.toLowerCase().match(/\p{L}[\p{L}'’-]*/gu) || []).forEach(t => { if (match(t)) { n++; forms.add(t); } });
+      if (n) { hits.push(i); total += n; }
+    });
+    const rowHtml = (i) => `
+          <div class="p-2 rounded-lg bg-slate-50 border border-slate-100" data-vw-cue="${i}">
+            <div class="flex items-start gap-2">
+              <button type="button" data-vw="play" class="shrink-0 text-[10px] font-bold px-1.5 py-1 rounded bg-brand-600 text-white">▶ ${fmt(cues[i].s)}</button>
+              <p class="text-xs text-slate-800 flex-1 leading-relaxed">${tapWords(cues[i].t, word, match)}</p>
+            </div>
+            <p data-vw-out class="hidden text-[11px] text-emerald-800 mt-1"></p>
+            <div class="flex flex-wrap gap-1 mt-1">
+              <button type="button" data-vw="ctr" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
+              <button type="button" data-vw="cspeak" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700">🔊</button>
+              ${knownBtnHtml(cues[i].t)}
+            </div>
+          </div>`;
+    panelMore = { hits, rowHtml, shown: Math.min(HIT_MAX, hits.length) };
     const src = vidSrc();
     const langs = ['az', 'ru', 'tr', 'en', 'de'].filter(l => l !== src);
     panel.classList.remove('hidden');
@@ -445,7 +486,8 @@
       <div class="w-10 h-1 rounded-full bg-slate-300 mx-auto -mt-1 mb-1"></div>
       <div class="flex items-start justify-between gap-2">
         <div><p class="text-base font-bold text-slate-900">${escapeHtml(word)}</p>
-          <p class="text-[11px] text-indigo-700 font-semibold">${total}× • ${hits.length} cümlədə (bu videoda)</p></div>
+          <p class="text-[11px] text-indigo-700 font-semibold">${total}× • ${hits.length} cümlədə (bütün altyazıda)</p>
+          ${formsOn && forms.size > 1 ? `<p class="text-[10px] text-slate-500">Formalar: ${[...forms].slice(0, 8).map(escapeHtml).join(', ')}${forms.size > 8 ? '…' : ''}</p>` : ''}</div>
         <button type="button" data-vw="close" class="vid-x" aria-label="Bağla">✕</button>
       </div>
       <div class="flex flex-wrap gap-1">${langs.map(l => `<span class="ml-chip"><b>${l}</b><span data-vw-tr="${l}">…</span></span>`).join('')}</div>
@@ -454,22 +496,11 @@
         <button type="button" data-vw="save" class="text-[10px] font-bold px-1.5 py-0.5 rounded border border-amber-300 bg-white text-amber-700">★ Dəftər</button>
         <button type="button" data-vw="speak" class="text-[10px] font-bold px-1.5 py-0.5 rounded border border-indigo-200 bg-white text-indigo-700">🔊</button>
         <button type="button" data-vw="copy" class="text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-700">Kopyala</button>
+        <button type="button" data-vw="forms" class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${formsOn ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-indigo-700 border-indigo-200'}">${formsOn ? '✓ Formaları ilə' : 'Yalnız bu forma'}</button>
       </div>
-      <div class="space-y-1">
-        ${hits.slice(0, HIT_MAX).map(i => `
-          <div class="p-2 rounded-lg bg-slate-50 border border-slate-100" data-vw-cue="${i}">
-            <div class="flex items-start gap-2">
-              <button type="button" data-vw="play" class="shrink-0 text-[10px] font-bold px-1.5 py-1 rounded bg-brand-600 text-white">▶ ${fmt(cues[i].s)}</button>
-              <p class="text-xs text-slate-800 flex-1 leading-relaxed">${tapWords(cues[i].t, word)}</p>
-            </div>
-            <p data-vw-out class="hidden text-[11px] text-emerald-800 mt-1"></p>
-            <div class="flex flex-wrap gap-1 mt-1">
-              <button type="button" data-vw="ctr" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
-              <button type="button" data-vw="cspeak" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700">🔊</button>
-              ${knownBtnHtml(cues[i].t)}
-            </div>
-          </div>`).join('')}
-        ${hits.length > HIT_MAX ? `<p class="text-[11px] text-slate-500 text-center py-1">+${hits.length - HIT_MAX} cümlə daha (axtarışla tapın)</p>` : ''}
+      <div class="space-y-1" data-vw-list>
+        ${hits.slice(0, HIT_MAX).map(rowHtml).join('')}
+        ${moreBtnHtml(hits.length, Math.min(HIT_MAX, hits.length))}
       </div>
       <div class="vid-close-bar"><button type="button" data-vw="close">✕ Bağla</button></div>`;
     panel.scrollTop = 0;
@@ -615,6 +646,8 @@
     const ci = cueEl ? +cueEl.dataset.vwCue : -1;
     const act = b.dataset.vw;
     if (act === 'close') { panel.classList.add('hidden'); return; }
+    if (act === 'more' || act === 'all') { showMoreHits(act === 'all'); return; }
+    if (act === 'forms') { formsOn = !formsOn; localStorage.setItem('qda_vid_forms', formsOn ? '1' : '0'); showWord(word); return; }
     if (act === 'save') addWordToVocab(word, '', cues[ci]?.t || cues.find(c => wordRegex(word).test(c.t))?.t || '');
     else if (act === 'speak') speakText(word, vidSrc() + '|az');
     else if (act === 'copy') copyToClipboard(word, 'Kopyalandı');
