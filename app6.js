@@ -1083,6 +1083,453 @@
       });
     }
 
+    // Event bindings
+    document.querySelectorAll('.tab-btn, .tab-btn-mobile').forEach(btn => {
+      btn.addEventListener('click', () => {
+        switchTab(btn.dataset.tab);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+      handleFiles(e.target.files);
+      e.target.value = '';
+    });
+
+    document.getElementById('importJsonInput').addEventListener('change', (e) => {
+      importJSON(e.target.files?.[0]);
+      e.target.value = '';
+    });
+
+    const dropZone = document.getElementById('dropZone');
+    dropZone.addEventListener('click', () => document.getElementById('fileInput').click());
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drop-active'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drop-active'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('drop-active');
+      handleFiles(e.dataTransfer.files);
+    });
+
+    document.getElementById('addCodeForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('newCodeName');
+      const color = document.getElementById('newCodeColor').value;
+      const name = input.value.trim();
+      if (!name) return;
+      const parentId = document.getElementById('newCodeParent')?.value || null;
+      state.codes.push({ id: uid('c'), name, color, description: '', parentId });
+      input.value = '';
+      saveState();
+      renderAll();
+      showToast(`"${name}" kodu yaradıldı`);
+    });
+
+    document.getElementById('autoCodeForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const kw = document.getElementById('autoCodeKeyword').value;
+      const codeId = document.getElementById('autoCodeTarget').value;
+      const scope = document.getElementById('autoCodeScope').value;
+      runAutoCode(kw, codeId, scope);
+      document.getElementById('autoCodeKeyword').value = '';
+    });
+
+    document.getElementById('tapTranslateToggle').addEventListener('change', renderDocViewer);
+    document.getElementById('toggleDocMemoBtn').addEventListener('click', () => {
+      document.getElementById('docMemoPanel').classList.toggle('hidden');
+    });
+
+    document.getElementById('docMemoTextarea').addEventListener('input', (e) => {
+      const doc = state.docs.find(d => d.id === state.activeDocId);
+      if (!doc) return;
+      doc.memo = e.target.value;
+      saveState();
+      renderDocList();
+    });
+
+    document.getElementById('closeMemoModal').addEventListener('click', closeMemoModal);
+    document.getElementById('cancelMemoModal').addEventListener('click', closeMemoModal);
+    document.getElementById('saveMemoModal').addEventListener('click', () => {
+      if (!editingMemoSegId) return;
+      const seg = state.segments.find(s => s.id === editingMemoSegId);
+      if (seg) {
+        seg.memo = document.getElementById('memoModalText').value.trim();
+        saveState();
+        renderAll();
+        showToast('Memo saxlanıldı');
+      }
+      closeMemoModal();
+    });
+
+    let __docSearchTimer = null;
+    document.getElementById('docSearchInput').addEventListener('input', (e) => {
+      state.searchQuery = e.target.value;
+      clearTimeout(__docSearchTimer);
+      __docSearchTimer = setTimeout(renderDocViewer, 150);
+    });
+
+    document.getElementById('segmentFilter').addEventListener('change', (e) => {
+      state.segmentFilter = e.target.value;
+      renderSegments();
+    });
+
+    document.getElementById('graphMode').addEventListener('change', (e) => {
+      state.graphMode = e.target.value;
+      renderGraph();
+    });
+
+    document.getElementById('resetGraphFocusBtn').addEventListener('click', () => {
+      d3.select('#graphSvg').selectAll('.graph-dimmed').classed('graph-dimmed', false);
+    });
+
+    document.getElementById('exportCsvBtn').addEventListener('click', exportCSV);
+    document.getElementById('exportJsonBtn').addEventListener('click', exportJSON);
+    document.getElementById('openShareModalBtn').addEventListener('click', () => openShareModal());
+
+    document.getElementById('deleteActiveDocBtn').addEventListener('click', () => {
+      if (!state.activeDocId) {
+        showToast('Aktiv sənəd yoxdur');
+        return;
+      }
+      deleteDocumentCompletely(state.activeDocId);
+    });
+
+    document.getElementById('shareActiveDocBtn').addEventListener('click', () => openShareModal('activeDoc'));
+    document.getElementById('shareSegmentsBtn').addEventListener('click', () => openShareModal('segments'));
+    document.getElementById('shareWordFreqBtn').addEventListener('click', () => openShareModal('wordFreq'));
+    document.getElementById('kwicShareAllBtn').addEventListener('click', () => openShareModal('kwic'));
+    document.getElementById('shareSelectionBtn').addEventListener('click', () => {
+      const selText = window.getSelection()?.toString().trim() || lastSelectedText;
+      if (!selText) { showToast('Paylaşmaq üçün mətn seçin'); return; }
+      const tr = document.getElementById('inlineTranslateText')?.textContent || '';
+      const cleanTr = tr && !tr.startsWith('Tərcümə edilir') && !tr.startsWith('Tərcümə tapılmadı') ? tr : '';
+      shareSingleText(cleanTr ? `${selText} — ${cleanTr}` : selText);
+    });
+    document.getElementById('globalFloatShareBtn').addEventListener('click', () => {
+      if (!lastGlobalSelectedText) return;
+      const tr = document.getElementById('globalFloatResult')?.textContent || '';
+      const cleanTr = tr && !tr.startsWith('Tərcümə edilir') && !tr.startsWith('Tərcümə tapılmadı') ? tr : '';
+      shareSingleText(cleanTr ? `${lastGlobalSelectedText} — ${cleanTr}` : lastGlobalSelectedText);
+    });
+    document.getElementById('closeShareModal').addEventListener('click', closeShareModal);
+    document.getElementById('shareSource').addEventListener('change', updateSharePreview);
+    document.getElementById('shareFormat').addEventListener('change', updateSharePreview);
+    document.getElementById('shareIncludeTrans').addEventListener('change', updateSharePreview);
+
+    document.getElementById('shareAutoFillTransBtn').addEventListener('click', async () => {
+      const items = getShareItems().slice(0, 20);
+      const pair = document.getElementById('translateLangPair')?.value || 'de|az';
+      const missing = items.filter(it => !it.trans);
+      if (!missing.length) {
+        showToast('Bütün tərcümələr artıq hazırdır');
+        return;
+      }
+      showToast(`${missing.length} sətir tərcümə edilir...`);
+      for (const it of missing) {
+        const tr = await fetchTranslation(it.orig, pair);
+        if (tr) {
+          const seg = state.segments.find(s => s.text === it.orig);
+          if (seg) seg.translation = tr;
+        }
+      }
+      saveState();
+      updateSharePreview();
+      showToast('Tərcümələr əlavə olundu!');
+    });
+
+    document.getElementById('shareCopyBtn').addEventListener('click', () => {
+      const val = buildShareOutput();
+      if (!val) { showToast('Kopyalamaq üçün məlumat yoxdur'); return; }
+      copyToClipboard(val, 'Paylaşma mətni kopyalandı!');
+    });
+
+    document.getElementById('shareNativeBtn').addEventListener('click', () => {
+      const val = buildShareOutput();
+      if (!val) { showToast('Paylaşmaq üçün məlumat yoxdur'); return; }
+      shareSingleText(val);
+    });
+
+    document.getElementById('shareDownloadBtn').addEventListener('click', () => {
+      const fmt = document.getElementById('shareFormat')?.value || 'shortcuts';
+      const val = buildShareOutput();
+      if (!val) { showToast('Endirmək üçün məlumat yoxdur'); return; }
+      const mime = fmt === 'csv' ? 'text/csv;charset=utf-8;' : 'text/plain;charset=utf-8;';
+      const name = fmt === 'anki' ? 'qda_anki_kartlar.txt' : fmt === 'csv' ? 'qda_cedvel.csv' : 'qda_shortcuts_metn.txt';
+      downloadBlob(val, name, mime);
+      showToast(`${name} endirildi`);
+    });
+
+    document.getElementById('wordNetSearch').addEventListener('input', renderWordNetTable);
+    document.getElementById('exportWordNetCsvBtn').addEventListener('click', exportWordNetCSV);
+    document.getElementById('exportWordFreqBtn').addEventListener('click', exportWordFreqCSV);
+    document.getElementById('freqScope').addEventListener('change', () => {
+      renderWordFreqTable();
+      renderNgrams();
+      renderKWIC(document.getElementById('kwicInput').value);
+    });
+    document.getElementById('freqSearch').addEventListener('input', renderWordFreqTable);
+    document.getElementById('analysisLangFilter').addEventListener('change', () => {
+      const label = getAnalysisLangLabel();
+      showToast(label ? `İkidilli filtr aktivdir: yalnız ${label} sözlər` : 'Bütün dillər analiz olunur');
+      if (state.activeTab === 'graph') renderGraph();
+      if (state.activeTab === 'analysis') renderAnalysis();
+      if (state.activeTab === 'study') buildFlashDeck();
+      if (lastAutoTopics.length) runAutoTopicUI();
+    });
+
+    document.getElementById('freqCountFilter').addEventListener('change', () => {
+      renderWordFreqTable();
+      renderNgrams();
+      const topWords = getFullWordFrequencies().list
+        .filter(item => matchesFreqFilter(item.count))
+        .slice(0, 12)
+        .map(item => [item.word, item.count]);
+      if (freqChartInstance) {
+        freqChartInstance.data.labels = topWords.map(w => w[0]);
+        freqChartInstance.data.datasets[0].data = topWords.map(w => w[1]);
+        freqChartInstance.update();
+      }
+    });
+    document.getElementById('freqIncludeStopwords').addEventListener('change', () => {
+      renderWordFreqTable();
+      renderNgrams();
+    });
+    document.getElementById('ngramSize').addEventListener('change', renderNgrams);
+    document.getElementById('kwicRunBtn').addEventListener('click', () => renderKWIC(document.getElementById('kwicInput').value));
+    document.getElementById('kwicInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); renderKWIC(e.target.value); }
+    });
+
+    document.getElementById('clearAllBtn').addEventListener('click', () => {
+      pushUndo('Bütün sənədlər təmizləndi');
+      state.docs = [];
+      state.segments = [];
+      state.activeDocId = null;
+      saveState();
+      renderAll();
+      showToast('Bütün sənədlər təmizləndi');
+    });
+
+    document.getElementById('restoreSampleBtn').addEventListener('click', () => {
+      const sample = createSampleState();
+      state.docs = sample.docs;
+      state.codes = sample.codes;
+      state.segments = sample.segments;
+      state.activeDocId = sample.activeDocId;
+      state.segmentFilter = 'all';
+      saveState();
+      renderAll();
+      showToast('Nümunə layihə yükləndi');
+    });
+
+    document.getElementById('docViewer').addEventListener('mouseup', updateSelectionBar);
+    document.getElementById('docViewer').addEventListener('touchend', () => setTimeout(updateSelectionBar, 80));
+
+    document.getElementById('translateLangPair').addEventListener('change', () => {
+      if (lastSelectedText && document.getElementById('autoTranslateToggle')?.checked) {
+        runInlineAutoTranslate(lastSelectedText);
+      }
+    });
+
+    document.getElementById('autoTranslateToggle').addEventListener('change', (e) => {
+      if (e.target.checked && lastSelectedText) {
+        runInlineAutoTranslate(lastSelectedText);
+      } else {
+        document.getElementById('inlineTranslateBox').classList.add('hidden');
+      }
+    });
+
+    document.getElementById('copyInlineTranslateBtn').addEventListener('click', () => {
+      const val = document.getElementById('inlineTranslateText').textContent;
+      if (val) copyToClipboard(val, 'Tərcümə kopyalandı');
+    });
+
+
+
+    document.addEventListener('mouseup', handleGlobalTextSelection);
+    document.addEventListener('touchend', () => setTimeout(handleGlobalTextSelection, 120));
+
+    document.getElementById('globalFloatLang').addEventListener('change', (e) => {
+      document.getElementById('translateLangPair').value = e.target.value;
+      document.getElementById('kwicLangPair').value = e.target.value;
+      if (lastGlobalSelectedText) showGlobalFloat(lastGlobalSelectedText, e.target.value);
+    });
+    document.getElementById('globalFloatSpeakBtn').addEventListener('click', () => {
+      speakText(lastGlobalSelectedText, document.getElementById('globalFloatLang').value);
+    });
+    document.getElementById('globalFloatCopyBtn').addEventListener('click', () => {
+      const val = document.getElementById('globalFloatResult').textContent;
+      if (val) copyToClipboard(val, 'Tərcümə kopyalandı');
+    });
+    document.getElementById('globalFloatCloseBtn').addEventListener('click', () => {
+      document.getElementById('globalFloatBar').classList.add('hidden');
+    });
+
+    document.getElementById('globalFloatYtBtn').addEventListener('click', () => {
+      openInYouTube(lastGlobalSelectedText, document.getElementById('globalFloatLang').value);
+    });
+    document.getElementById('ytSelectionBtn').addEventListener('click', () => {
+      const selText = window.getSelection()?.toString().trim() || lastSelectedText;
+      openInYouTube(selText, document.getElementById('translateLangPair').value);
+    });
+    document.getElementById('kwicYtBtn').addEventListener('click', () => {
+      const w = document.getElementById('kwicInput').value.trim();
+      openInYouTube(w, document.getElementById('kwicLangPair').value);
+    });
+
+    document.getElementById('speakSelectionBtn').addEventListener('click', () => {
+      const selText = window.getSelection()?.toString().trim() || lastSelectedText;
+      speakText(selText, document.getElementById('translateLangPair').value);
+    });
+    document.getElementById('kwicSpeakBtn').addEventListener('click', () => {
+      const w = document.getElementById('kwicInput').value.trim();
+      speakText(w, document.getElementById('kwicLangPair').value);
+    });
+    document.getElementById('speakTranslateBtn').addEventListener('click', () => {
+      const src = document.getElementById('translateSourceText').textContent;
+      speakText(src, document.getElementById('translateModalLang').value);
+    });
+
+    document.getElementById('translateSelectionBtn').addEventListener('click', () => {
+      const selText = window.getSelection()?.toString().trim() || lastSelectedText;
+      const pair = document.getElementById('translateLangPair').value;
+      translateTextInModal(selText, pair);
+    });
+
+    document.getElementById('kwicLangPair').addEventListener('change', (e) => {
+      document.getElementById('translateLangPair').value = e.target.value;
+      renderKWIC(document.getElementById('kwicInput').value);
+    });
+
+    document.getElementById('kwicTranslateBtn').addEventListener('click', () => {
+      const w = document.getElementById('kwicInput').value.trim();
+      const pair = document.getElementById('kwicLangPair').value;
+      translateTextInModal(w, pair);
+    });
+
+    document.getElementById('kwicTranslateAllBtn').addEventListener('click', async () => {
+      const matches = window.__currentKwicMatches || [];
+      const pair = document.getElementById('kwicLangPair').value;
+      if (!matches.length) {
+        showToast('Tərcümə üçün cümlə yoxdur');
+        return;
+      }
+      const limit = Math.min(15, matches.length);
+      showToast(`${limit} cümlə tərcümə olunur...`);
+      for (let i = 0; i < limit; i++) {
+        const out = document.getElementById(`kwicTrans-${i}`);
+        if (!out) continue;
+        out.classList.remove('hidden');
+        out.textContent = 'Tərcümə edilir...';
+        try {
+          const tr = await fetchTranslation(matches[i].text, pair);
+          out.textContent = tr || 'Tərcümə tapılmadı.';
+        } catch (err) {
+          out.textContent = 'Bağlantı xətası.';
+        }
+      }
+    });
+
+    document.getElementById('translateModalLang').addEventListener('change', (e) => {
+      const src = document.getElementById('translateSourceText').textContent;
+      document.getElementById('translateLangPair').value = e.target.value;
+      translateTextInModal(src, e.target.value);
+    });
+
+    document.getElementById('closeYtModal').addEventListener('click', closeYtModal);
+    document.getElementById('ytModal').addEventListener('click', (e) => {
+      if (e.target.id === 'ytModal') closeYtModal();
+    });
+    document.getElementById('copyYtUrlBtn').addEventListener('click', () => {
+      const url = document.getElementById('ytModalUrlInput').value;
+      if (url) copyToClipboard(url, 'YouGlish / YouTube linki kopyalandı!');
+    });
+
+    document.getElementById('closeTranslateModal').addEventListener('click', closeTranslateModal);
+    document.getElementById('okTranslateBtn').addEventListener('click', closeTranslateModal);
+    document.getElementById('copyTranslateBtn').addEventListener('click', () => {
+      const val = document.getElementById('translateResultText').textContent;
+      if (val) copyToClipboard(val, 'Tərcümə kopyalandı');
+    });
+
+    document.getElementById('closeEditCodeModal').addEventListener('click', closeEditCodeModal);
+    document.getElementById('cancelEditCodeModal').addEventListener('click', closeEditCodeModal);
+    document.getElementById('saveEditCodeModal').addEventListener('click', () => {
+      if (!editingCodeId) return;
+      const code = state.codes.find(c => c.id === editingCodeId);
+      const newName = document.getElementById('editCodeNameInput').value.trim();
+      const newColor = document.getElementById('editCodeColorInput').value;
+      const newDesc = document.getElementById('editCodeDescInput').value.trim();
+      if (!newName) {
+        showToast('Kod adı boş ola bilməz');
+        return;
+      }
+      if (code) {
+        code.name = newName;
+        code.color = newColor;
+        code.description = newDesc;
+        code.parentId = document.getElementById('editCodeParentInput')?.value || null;
+        saveState();
+        renderAll();
+        showToast(`Kod "${newName}" olaraq yeniləndi`);
+      }
+      closeEditCodeModal();
+    });
+
+    window.addEventListener('resize', () => {
+      if (state.activeTab === 'graph') renderGraph();
+    });
+
+
+
+
+
+
+
+    document.getElementById('openNotifyModalBtn').addEventListener('click', () => {
+      document.getElementById('notifyModal').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    });
+    document.getElementById('closeNotifyModal').addEventListener('click', () => {
+      document.getElementById('notifyModal').classList.add('hidden');
+    });
+    document.getElementById('notifyModal').addEventListener('click', (e) => {
+      if (e.target.id === 'notifyModal') document.getElementById('notifyModal').classList.add('hidden');
+    });
+    document.getElementById('notifySource').addEventListener('change', (e) => {
+      document.getElementById('notifyCustomWrap').classList.toggle('hidden', e.target.value !== 'custom');
+    });
+    document.getElementById('notifyInterval').addEventListener('change', (e) => {
+      document.getElementById('notifyDailyTimeWrap').classList.toggle('hidden', e.target.value !== 'daily');
+    });
+    document.getElementById('testNotifyBtn').addEventListener('click', showWordNotification);
+    document.getElementById('startNotifyBtn').addEventListener('click', () => {
+      startWordNotifications();
+      document.getElementById('notifyModal').classList.add('hidden');
+    });
+    document.getElementById('stopNotifyBtn').addEventListener('click', () => {
+      stopWordNotifications();
+      showToast('Bildirişlər dayandırıldı');
+    });
+    document.getElementById('closeWordNotifyPopup').addEventListener('click', () => {
+      document.getElementById('wordNotifyPopup').classList.add('hidden');
+    });
+    document.getElementById('wordNotifyNextBtn').addEventListener('click', showWordNotification);
+    document.getElementById('wordNotifySpeakBtn').addEventListener('click', () => {
+      const pair = document.getElementById('translateLangPair')?.value || 'de|az';
+      speakText(currentNotifyWord, pair);
+    });
+    document.getElementById('wordNotifyYtBtn').addEventListener('click', () => {
+      const pair = document.getElementById('translateLangPair')?.value || 'de|az';
+      openInYouTube(currentNotifyWord, pair);
+    });
+
+
+
+
+
+
+
     loadState();
     if (window.lucide) lucide.createIcons();
     renderAll();
