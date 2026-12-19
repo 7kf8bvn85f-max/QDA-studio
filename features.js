@@ -262,6 +262,7 @@
             <button type="button" id="knownShareBtn" class="text-[11px] font-semibold px-2 py-1 rounded-lg bg-emerald-600 text-white">Paylaş / TXT</button>
           </div>
         </div>
+        <div id="storageStatus" class="mb-2 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-50 text-slate-600 border border-slate-200">Yaddaş yoxlanılır...</div>
         <div id="knownStats" class="grid grid-cols-2 gap-2 mb-3"></div>
         <div class="flex gap-1 mb-2">
           <button type="button" data-ktab="words" class="ktab flex-1 text-xs font-semibold py-1.5 rounded-lg"></button>
@@ -293,6 +294,7 @@
         }
       });
     }
+    updateStorageStatus();
     const st = knownStats();
     const box = (label, big, small) => `<div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-100"><p class="text-[10px] text-emerald-700">${label}</p><p class="text-lg font-bold text-emerald-900 leading-tight">${big}</p><p class="text-[10px] text-emerald-700">${small}</p></div>`;
     document.getElementById('knownStats').innerHTML =
@@ -318,6 +320,19 @@
         </div>
         <p data-kout class="hidden text-[11px] text-emerald-800 mt-1"></p>
       </div>`).join('') : `<p class="text-xs text-slate-400 text-center py-6">${q ? 'Tapılmadı.' : 'Hələ heç nə yoxdur. Sənəddə söz, cümlə və ya ifadəyə toxunub "+ Bilirəm" basın.'}</p>`;
+  }
+
+  async function updateStorageStatus() {
+    const el = document.getElementById('storageStatus');
+    if (!el) return;
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    let persisted = false;
+    try { if (navigator.storage?.persisted) { persisted = await navigator.storage.persisted(); if (!persisted && navigator.storage.persist) persisted = await navigator.storage.persist(); } } catch (e) {}
+    const ok = persisted || standalone;
+    el.className = `mb-2 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border ${ok ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-900 border-amber-300'}`;
+    el.innerHTML = ok
+      ? `🔒 Yaddaş qorunur${standalone ? ' (ana ekrandan açılıb)' : ''}. Yenə də həftədə bir yedək götürün.`
+      : `⚠️ Yaddaş tam qorunmur. Proqramı <b>ana ekrana əlavə edib</b> oradan açın və yedək götürün.`;
   }
 
   const origSwitch = window.switchTab;
