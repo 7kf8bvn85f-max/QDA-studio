@@ -145,7 +145,25 @@
     @media (min-width:1024px){#vidWordPanel.vid-sheet{bottom:0}}
     .vid-cue p{font-size:13px;line-height:1.45;color:#1e293b}
     #vidNowLine .tap-word{cursor:pointer}
+    html,#tab-video,#vidWordPanel,#vidWordPanel *{touch-action:manipulation}
+    .vid-cue{content-visibility:auto;contain-intrinsic-size:auto 56px}
+    .vid-close-bar{position:sticky;bottom:-12px;margin:6px -12px -12px;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));background:linear-gradient(to top,#fff 75%,rgba(255,255,255,0))}
+    .vid-close-bar button{width:100%;height:46px;border-radius:12px;background:#0f172a;color:#fff;font-weight:700;font-size:15px}
+    .vid-x{width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-radius:999px;background:#f1f5f9;color:#334155;font-size:18px;flex-shrink:0}
   </style>`);
+
+  // Oynatma mövqeyi ayrıca kiçik açarda (bütün kitabxananı yazmamaq üçün)
+  const POS_KEY = 'qda_vid_pos_v1';
+  let posMap = {};
+  try { posMap = JSON.parse(localStorage.getItem(POS_KEY) || '{}') || {}; } catch (e) {}
+  function posOf(rec) { return rec ? (posMap[rec.id] ?? rec.lastTime ?? 0) : 0; }
+  function savePos() {
+    if (!cur) return;
+    const t = curTime();
+    if (!isFinite(t)) return;
+    posMap[cur.id] = Math.round(t * 10) / 10;
+    try { localStorage.setItem(POS_KEY, JSON.stringify(posMap)); } catch (e) {}
+  }
 
   // ---------- Pleyer ----------
   function loadYtApi() {
@@ -187,12 +205,12 @@
     vEl().classList.add('hidden'); vEl().pause?.();
     $('vidYt').classList.remove('hidden');
     await loadYtApi();
-    if (ytPlayer && ytReady) { ytPlayer.cueVideoById({ videoId: id, startSeconds: cur?.lastTime || 0 }); return; }
+    if (ytPlayer && ytReady) { ytPlayer.cueVideoById({ videoId: id, startSeconds: posOf(cur) }); return; }
     $('vidYt').innerHTML = '<div id="vidYtInner" class="w-full h-full"></div>';
     ytReady = false;
     ytPlayer = new YT.Player('vidYtInner', {
       videoId: id, width: '100%', height: '100%',
-      playerVars: { playsinline: 1, rel: 0, modestbranding: 1, cc_load_policy: 0, start: Math.floor(cur?.lastTime || 0) },
+      playerVars: { playsinline: 1, rel: 0, modestbranding: 1, cc_load_policy: 0, start: Math.floor(posOf(cur)) },
       events: {
         onReady: () => { ytReady = true; },
         onError: (e) => showToast(e.data === 101 || e.data === 150 ? 'Bu videonun sahibi başqa saytlarda göstərilməsini bağlayıb' : 'Video açılmadı')
@@ -208,7 +226,7 @@
     const v = vEl();
     v.classList.remove('hidden');
     v.src = localUrl;
-    v.onloadedmetadata = () => { if (cur?.lastTime) v.currentTime = cur.lastTime; };
+    v.onloadedmetadata = () => { const p = posOf(cur); if (p) v.currentTime = p; };
   }
 
   // ---------- Kitabxana ----------
@@ -223,7 +241,7 @@
       <div class="flex items-center gap-2 p-2 rounded-lg border ${cur && cur.id === v.id ? 'border-brand-300 bg-brand-50' : 'border-slate-100 bg-slate-50'}" data-vlib="${v.id}">
         <span class="text-lg">${v.type === 'yt' ? '▶️' : '🎞'}</span>
         <div class="flex-1 min-w-0"><p class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(v.title)}</p>
-          <p class="text-[10px] text-slate-500">${v.cues?.length || 0} cümlə • ${fmt(v.lastTime || 0)}-də qalmısınız</p></div>
+          <p class="text-[10px] text-slate-500">${v.cues?.length || 0} cümlə • ${fmt(posOf(v))}-də qalmısınız</p></div>
         <button type="button" data-vlib-del="${v.id}" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-rose-200 text-rose-700">Sil</button>
       </div>`).join('') : '<p class="text-xs text-slate-400 text-center py-3">Hələ video yoxdur.</p>';
   }
@@ -310,7 +328,7 @@
       const c = cues[loopCue];
       if (t > Math.max(c.e, c.s + 1) + 0.15 || t < c.s - 1.5) seek(c.s + (cur.offset || 0) - 0.15);
     }
-    if (++saveTick % 20 === 0 && isPlaying()) { cur.lastTime = curTime(); saveLib(); }
+    if (++saveTick % 20 === 0 && isPlaying()) savePos();
   }, 250);
 
   // ---------- Söz paneli ----------
@@ -318,6 +336,7 @@
     const safe = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`(^|[^\\p{L}])(${safe})(?=$|[^\\p{L}])`, 'giu');
   }
+  const HIT_MAX = 40;
   async function showWord(word, fromIdx) {
     const panel = $('vidWordPanel');
     const rx = wordRegex(word);
@@ -333,7 +352,7 @@
       <div class="flex items-start justify-between gap-2">
         <div><p class="text-base font-bold text-slate-900">${escapeHtml(word)}</p>
           <p class="text-[11px] text-indigo-700 font-semibold">${total}× • ${hits.length} cümlədə (bu videoda)</p></div>
-        <button type="button" data-vw="close" class="text-slate-400 text-sm px-1">✕</button>
+        <button type="button" data-vw="close" class="vid-x" aria-label="Bağla">✕</button>
       </div>
       <div class="flex flex-wrap gap-1">${langs.map(l => `<span class="ml-chip"><b>${l}</b><span data-vw-tr="${l}">…</span></span>`).join('')}</div>
       <div class="flex flex-wrap gap-1">
@@ -342,8 +361,8 @@
         <button type="button" data-vw="speak" class="text-[10px] font-bold px-1.5 py-0.5 rounded border border-indigo-200 bg-white text-indigo-700">🔊</button>
         <button type="button" data-vw="copy" class="text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-700">Kopyala</button>
       </div>
-      <div class="space-y-1 max-h-64 overflow-y-auto scroll-thin">
-        ${hits.map(i => `
+      <div class="space-y-1">
+        ${hits.slice(0, HIT_MAX).map(i => `
           <div class="p-2 rounded-lg bg-slate-50 border border-slate-100" data-vw-cue="${i}">
             <div class="flex items-start gap-2">
               <button type="button" data-vw="play" class="shrink-0 text-[10px] font-bold px-1.5 py-1 rounded bg-brand-600 text-white">▶ ${fmt(cues[i].s)}</button>
@@ -356,7 +375,10 @@
               ${knownBtnHtml(cues[i].t)}
             </div>
           </div>`).join('')}
-      </div>`;
+        ${hits.length > HIT_MAX ? `<p class="text-[11px] text-slate-500 text-center py-1">+${hits.length - HIT_MAX} cümlə daha (axtarışla tapın)</p>` : ''}
+      </div>
+      <div class="vid-close-bar"><button type="button" data-vw="close">✕ Bağla</button></div>`;
+    panel.scrollTop = 0;
     panel.dataset.word = word;
     if (document.getElementById('autoSpeakToggle')?.checked) speakText(word, pair());
     langs.forEach(async (l) => {
@@ -525,11 +547,11 @@
   const origSwitch = window.switchTab;
   if (typeof origSwitch === 'function') {
     window.switchTab = switchTab = function (tab) {
-      if (tab !== 'video' && isPlaying()) { try { togglePlay(); } catch (e) {} if (cur) { cur.lastTime = curTime(); saveLib(); } }
+      if (tab !== 'video' && isPlaying()) { try { togglePlay(); } catch (e) {} savePos(); }
       return origSwitch.apply(this, arguments);
     };
   }
-  window.addEventListener('pagehide', () => { if (cur && (cur.type === 'yt' || vEl().src)) { cur.lastTime = curTime(); saveLib(); } });
+  window.addEventListener('pagehide', () => { if (cur && (cur.type === 'yt' || vEl().src)) savePos(); });
 
   renderLib(); updateSubInfo();
   if (lib[0] && lib[0].type === 'yt') { cur = lib[0]; cues = cur.cues || []; renderCues(); renderLib(); updateSubInfo(); }
