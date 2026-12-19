@@ -111,9 +111,10 @@
         <button type="button" data-vc="fwd" class="px-2 py-1 rounded bg-slate-700">+5s</button>
         <button type="button" data-vc="next" class="px-2 py-1 rounded bg-slate-700">Növbəti ⏭</button>
       </div>
-      <div class="flex items-center justify-between gap-1 px-2 pb-1.5 bg-slate-900 text-white text-[11px]">
+      <div class="flex items-center justify-between gap-1 px-1.5 pb-1.5 bg-slate-900 text-white text-[11px] whitespace-nowrap">
         <button type="button" data-vc="loop" id="vidLoopBtn" class="px-2 py-1 rounded bg-slate-700">🔁 Təkrar</button>
         <button type="button" data-vc="speed" id="vidSpeedBtn" class="px-2 py-1 rounded bg-slate-700">1x</button>
+        <button type="button" data-vc="ap" id="vidApBtn" class="px-2 py-1 rounded bg-slate-700">⏯ Dayan</button>
         <button type="button" data-vc="size" id="vidSizeBtn" class="px-2 py-1 rounded bg-slate-700">▭ Böyük</button>
         <button type="button" data-vc="pin" id="vidPinBtn" class="px-2 py-1 rounded bg-emerald-600">📌</button>
         <span class="flex items-center gap-1">Sinxron
@@ -122,6 +123,10 @@
           <button type="button" data-vc="offp" class="px-1.5 py-1 rounded bg-slate-700">+</button></span>
       </div>
       <div id="vidNowLine" class="px-3 py-2 bg-slate-800 text-white text-sm leading-snug min-h-[2.5rem]"></div>
+      <div id="vidResume" class="hidden flex gap-1.5 px-2 pb-2 bg-slate-800">
+        <button type="button" data-vc="resume" class="flex-1 h-11 rounded-lg bg-emerald-600 text-white font-bold text-sm">▶ Davam</button>
+        <button type="button" data-vc="again" class="h-11 px-3 rounded-lg bg-slate-600 text-white font-bold text-sm">🔁 Yenə</button>
+      </div>
     </div>
 
     <div id="vidWordPanel" class="hidden bg-white border border-amber-200 rounded-xl p-3 space-y-2"></div>
@@ -301,6 +306,7 @@
   }
   function playCue(i) {
     const c = cues[i]; if (!c) return;
+    apDone = -1; apCue = i;
     loopCue = i;
     setActive(i);
     seek(c.s + (cur?.offset || 0) - 0.15);
@@ -325,18 +331,35 @@
 
   // Zaman izləyicisi
   let saveTick = 0;
+  // Avto-dayan: hər cümlənin sonunda video dayanır, toxunanda davam edir
+  let autoPause = localStorage.getItem('qda_vid_ap') === '1';
+  let apCue = -1, apDone = -1;
+  function apUi() {
+    const b = $('vidApBtn'); if (b) b.className = `px-2 py-1 rounded ${autoPause ? 'bg-emerald-600' : 'bg-slate-700'}`;
+  }
+  function showResume(on) { $('vidResume').classList.toggle('hidden', !on); }
+  function resume() { showResume(false); if (!isPlaying()) togglePlay(); }
+  apUi();
   setInterval(() => {
     if (!cur || !cues.length || state.activeTab !== 'video') return;
     const t = curTime() - (cur.offset || 0);
     const i = cueAt(t);
     if (i !== -1) setActive(i);
-    $('vidPlayBtn').textContent = isPlaying() ? '⏸' : '▶';
+    const playing = isPlaying();
+    $('vidPlayBtn').textContent = playing ? '⏸' : '▶';
+    if (playing) {
+      if (i !== -1 && i !== apCue) apCue = i;
+      if (!$('vidResume').classList.contains('hidden')) showResume(false);
+      if (autoPause && !loopOn && apCue >= 0 && apCue !== apDone && cues[apCue] && t >= cues[apCue].e - 0.08 && t < cues[apCue].e + 1.5) {
+        apDone = apCue; togglePlay(); showResume(true);
+      }
+    }
     if (loopOn && loopCue != null && cues[loopCue]) {
       const c = cues[loopCue];
       if (t > Math.max(c.e, c.s + 1) + 0.15 || t < c.s - 1.5) seek(c.s + (cur.offset || 0) - 0.15);
     }
-    if (++saveTick % 20 === 0 && isPlaying()) savePos();
-  }, 250);
+    if (++saveTick % 40 === 0 && isPlaying()) savePos();
+  }, 120);
 
   // ---------- Söz paneli ----------
   function wordRegex(w) {
@@ -512,7 +535,8 @@
   };
   $('vidNowLine').onclick = (e) => {
     const w = e.target.closest('.tap-word');
-    if (w) { try { isPlaying() && togglePlay(); } catch (x) {} showWord((w.dataset.tapWord || w.textContent).trim(), activeIdx); }
+    if (w) { try { isPlaying() && togglePlay(); } catch (x) {} showWord((w.dataset.tapWord || w.textContent).trim(), activeIdx); return; }
+    if (!isPlaying() && !$('vidResume').classList.contains('hidden')) resume();
   };
 
   // Söz paneli düymələri
@@ -555,7 +579,14 @@
     if (!b) return;
     const a = b.dataset.vc;
     const t = curTime();
-    if (a === 'play') togglePlay();
+    if (a === 'play') { showResume(false); togglePlay(); }
+    else if (a === 'resume') resume();
+    else if (a === 'again') { showResume(false); playCue(apDone >= 0 ? apDone : Math.max(0, activeIdx)); }
+    else if (a === 'ap') {
+      autoPause = !autoPause; localStorage.setItem('qda_vid_ap', autoPause ? '1' : '0'); apUi();
+      apDone = -1; if (!autoPause) showResume(false);
+      showToast(autoPause ? 'Hər cümlədən sonra dayanacaq. Davam üçün toxunun.' : 'Avto-dayan söndürüldü');
+    }
     else if (a === 'back') seek(t - 5);
     else if (a === 'fwd') seek(t + 5);
     else if (a === 'prev') playCue(Math.max(0, (activeIdx >= 0 ? activeIdx : 0) - 1));
