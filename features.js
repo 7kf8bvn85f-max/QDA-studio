@@ -86,6 +86,7 @@
       b.classList.toggle('bg-white', !on); b.classList.toggle('text-emerald-700', !on); b.classList.toggle('border-emerald-300', !on);
     });
     markKnown();
+    if (state.activeTab === 'study') renderKnownCard();
     const short = k.length > 40 ? k.slice(0, 40) + '…' : k;
     showToast(on ? `✓ "${short}" bilinənlərə əlavə olundu` : `"${short}" bilinənlərdən çıxarıldı`);
   }, true);
@@ -112,7 +113,7 @@
     const doc = state.docs.find(d => d.id === state.activeDocId);
     if (!doc) { badge?.remove(); return; }
     if (!badge) {
-      viewer.insertAdjacentHTML('beforebegin', '<div id="knowPctBadge" class="mx-4 mt-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"></div>');
+      viewer.insertAdjacentHTML('beforebegin', '<div id="knowPctBadge" class="cursor-pointer mx-4 mt-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"></div>');
       badge = document.getElementById('knowPctBadge');
     }
     const tokens = (getAllText(doc).toLowerCase().match(/\p{L}{2,}/gu) || []);
@@ -125,7 +126,7 @@
     badge.innerHTML = `<div class="flex items-center justify-between gap-2 mb-1"><b>Bu mətnin ${pct}%-ni bilirsiniz</b><span class="text-[10px] text-emerald-700">${kUniq} / ${uniq.size} fərqli söz</span></div>
       <div class="h-1.5 rounded-full bg-emerald-100 overflow-hidden"><div class="h-full bg-emerald-500" style="width:${pct}%"></div></div>
       <p class="text-[10px] text-emerald-800 mt-1">Cümlələr: <b>${kS} / ${sents.length}</b> bilinir</p>
-      <p class="text-[10px] text-emerald-700">Söz, cümlə və ya ifadəyə toxunun → "+ Bilirəm". Bilinənlər yaşıl görünür.</p>`;
+      <p class="text-[10px] text-emerald-700">Söz, cümlə və ya ifadəyə toxunun → "+ Bilirəm". Bu qutuya toxunun → <b>Bildiklərim</b> siyahısı.</p>`;
   }
 
   const origViewer = window.renderDocViewer;
@@ -229,9 +230,115 @@
     };
   }
 
+  // ===== 4) "Bildiklərim" bölməsi (Dəftər tabında) =====
+  let kTab = 'words';
+  function knownStats() {
+    const all = [...known];
+    const words = all.filter(x => !/\s/.test(x)).sort();
+    const sents = all.filter(x => /\s/.test(x)).sort();
+    const tokens = [], sentAll = [];
+    state.docs.forEach(d => d.pages.forEach(p => {
+      (p.text.toLowerCase().match(/\p{L}{2,}/gu) || []).forEach(t => tokens.push(t));
+      splitIntoSentences(p.text).forEach(x => sentAll.push(norm(x)));
+    }));
+    const uniq = new Set(tokens);
+    const kTok = tokens.filter(t => known.has(t)).length;
+    const kUniq = [...uniq].filter(t => known.has(t)).length;
+    const kSent = sentAll.filter(x => known.has(x)).length;
+    const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+    return { words, sents, wPct: pct(kTok, tokens.length), uPct: pct(kUniq, uniq.size), kUniq, uniq: uniq.size, sPct: pct(kSent, sentAll.length), kSent, sTotal: sentAll.length };
+  }
+
+  function renderKnownCard() {
+    const host = document.getElementById('tab-study');
+    if (!host) return;
+    let card = document.getElementById('knownCard');
+    if (!card) {
+      host.insertAdjacentHTML('afterbegin', `<div id="knownCard" class="bg-white border border-emerald-200 rounded-xl p-4 mb-4">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <h3 class="text-sm font-bold text-emerald-900">✓ Bildiklərim</h3>
+          <div class="flex gap-1">
+            <button type="button" id="knownCopyBtn" class="text-[11px] font-semibold px-2 py-1 rounded-lg bg-slate-100 text-slate-700">Kopyala</button>
+            <button type="button" id="knownShareBtn" class="text-[11px] font-semibold px-2 py-1 rounded-lg bg-emerald-600 text-white">Paylaş / TXT</button>
+          </div>
+        </div>
+        <div id="knownStats" class="grid grid-cols-2 gap-2 mb-3"></div>
+        <div class="flex gap-1 mb-2">
+          <button type="button" data-ktab="words" class="ktab flex-1 text-xs font-semibold py-1.5 rounded-lg"></button>
+          <button type="button" data-ktab="sents" class="ktab flex-1 text-xs font-semibold py-1.5 rounded-lg"></button>
+        </div>
+        <input id="knownSearch" type="search" placeholder="Axtar..." class="w-full mb-2 px-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-emerald-400">
+        <div id="knownList" class="space-y-1 max-h-[360px] overflow-y-auto scroll-thin"></div>
+      </div>`);
+      card = document.getElementById('knownCard');
+      const listText = () => { const st = knownStats(); return (kTab === 'words' ? st.words : st.sents).join('\n'); };
+      document.getElementById('knownCopyBtn').onclick = () => { const t = listText(); t ? copyToClipboard(t, 'Siyahı kopyalandı') : showToast('Siyahı boşdur'); };
+      document.getElementById('knownShareBtn').onclick = () => exportTextAsFileOrShare(listText(), kTab === 'words' ? 'bildiyim_sozler.txt' : 'bildiyim_cumleler.txt', 'Bildiklərim');
+      document.getElementById('knownSearch').oninput = () => renderKnownCard();
+      card.addEventListener('click', async (e) => {
+        const t = e.target.closest('[data-ktab]');
+        if (t) { kTab = t.dataset.ktab; renderKnownCard(); return; }
+        const b = e.target.closest('[data-kact]');
+        if (!b) return;
+        const row = b.closest('[data-kitem]');
+        const text = row.dataset.kitem;
+        if (b.dataset.kact === 'speak') speakText(text, getPair());
+        else if (b.dataset.kact === 'del') {
+          known.delete(text); saveKnown(); markKnown(); renderKnownCard();
+          showToast('Bilinənlərdən çıxarıldı');
+        } else if (b.dataset.kact === 'tr') {
+          const out = row.querySelector('[data-kout]');
+          out.classList.remove('hidden'); out.textContent = '...';
+          out.textContent = (await fetchTranslation(text, getPair())) || 'Tərcümə tapılmadı';
+        }
+      });
+    }
+    const st = knownStats();
+    const box = (label, big, small) => `<div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-100"><p class="text-[10px] text-emerald-700">${label}</p><p class="text-lg font-bold text-emerald-900 leading-tight">${big}</p><p class="text-[10px] text-emerald-700">${small}</p></div>`;
+    document.getElementById('knownStats').innerHTML =
+      box('Bildiyim sözlər', st.words.length, `Mətnlərdəki fərqli sözlərin ${st.uPct}%-i (${st.kUniq}/${st.uniq})`) +
+      box('Bildiyim cümlə / ifadə', st.sents.length, `Mətnlərdəki cümlələrin ${st.sPct}%-i (${st.kSent}/${st.sTotal})`) +
+      `<div class="col-span-2 p-2.5 rounded-lg bg-emerald-600 text-white"><div class="flex justify-between text-xs font-semibold mb-1"><span>Bütün mətnlərin bilinən hissəsi</span><span>${st.wPct}%</span></div><div class="h-1.5 rounded-full bg-emerald-800/40 overflow-hidden"><div class="h-full bg-white" style="width:${st.wPct}%"></div></div></div>`;
+    card.querySelectorAll('[data-ktab]').forEach(b => {
+      const on = b.dataset.ktab === kTab;
+      b.textContent = b.dataset.ktab === 'words' ? `Sözlər (${st.words.length})` : `Cümlələr / ifadələr (${st.sents.length})`;
+      b.className = `ktab flex-1 text-xs font-semibold py-1.5 rounded-lg ${on ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`;
+    });
+    const q = norm(document.getElementById('knownSearch').value);
+    const items = (kTab === 'words' ? st.words : st.sents).filter(x => !q || x.includes(q));
+    document.getElementById('knownList').innerHTML = items.length ? items.map(x => `
+      <div class="p-2 rounded-lg bg-slate-50 border border-slate-100" data-kitem="${escapeHtml(x)}">
+        <div class="flex items-start justify-between gap-2">
+          <p class="text-xs text-slate-800 flex-1">${escapeHtml(x)}</p>
+          <div class="flex gap-1 shrink-0">
+            <button type="button" data-kact="speak" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700">🔊</button>
+            <button type="button" data-kact="tr" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
+            <button type="button" data-kact="del" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-rose-200 text-rose-700">Sil</button>
+          </div>
+        </div>
+        <p data-kout class="hidden text-[11px] text-emerald-800 mt-1"></p>
+      </div>`).join('') : `<p class="text-xs text-slate-400 text-center py-6">${q ? 'Tapılmadı.' : 'Hələ heç nə yoxdur. Sənəddə söz, cümlə və ya ifadəyə toxunub "+ Bilirəm" basın.'}</p>`;
+  }
+
+  const origSwitch = window.switchTab;
+  if (typeof origSwitch === 'function') {
+    window.switchTab = switchTab = function (tab) {
+      const r = origSwitch.apply(this, arguments);
+      if (tab === 'study') setTimeout(renderKnownCard, 40);
+      return r;
+    };
+  }
+  // Yaşıl faiz qutusuna toxunanda "Bildiklərim" açılsın
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#knowPctBadge')) return;
+    switchTab('study');
+    setTimeout(() => document.getElementById('knownCard')?.scrollIntoView({ behavior: 'smooth' }), 120);
+  });
+
   // Yedəkdə (JSON) bilinən sözlər də olsun
   window.qdaKnownWords = { get: () => [...known], set: (arr) => { known = new Set((arr || []).map(norm)); saveKnown(); markKnown(); } };
 
   markKnown();
   if (state.activeTab === 'analysis') renderRepeated();
+  if (state.activeTab === 'study') renderKnownCard();
 })();
