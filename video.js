@@ -102,8 +102,8 @@
 
     <div id="vidSpacer" class="hidden"></div>
     <div id="vidPlayerWrap" class="hidden bg-black rounded-xl overflow-hidden">
-      <div class="relative w-full" style="padding-top:56.25%"><div id="vidYt" class="absolute inset-0"></div>
-        <video id="vidLocal" class="hidden absolute inset-0 w-full h-full bg-black" playsinline controls></video></div>
+      <div id="vidFrameBox" class="mx-auto" style="width:100%;transition:width .15s"><div class="relative w-full" style="padding-top:56.25%"><div id="vidYt" class="absolute inset-0"></div>
+        <video id="vidLocal" class="hidden absolute inset-0 w-full h-full bg-black" playsinline controls></video></div></div>
       <div class="flex items-center justify-between gap-1 px-2 py-1.5 bg-slate-900 text-white text-xs">
         <button type="button" data-vc="prev" class="px-2 py-1 rounded bg-slate-700">⏮ Əvvəlki</button>
         <button type="button" data-vc="back" class="px-2 py-1 rounded bg-slate-700">−5s</button>
@@ -112,8 +112,9 @@
         <button type="button" data-vc="next" class="px-2 py-1 rounded bg-slate-700">Növbəti ⏭</button>
       </div>
       <div class="flex items-center justify-between gap-1 px-2 pb-1.5 bg-slate-900 text-white text-[11px]">
-        <button type="button" data-vc="loop" id="vidLoopBtn" class="px-2 py-1 rounded bg-slate-700">🔁 Cümləni təkrarla</button>
+        <button type="button" data-vc="loop" id="vidLoopBtn" class="px-2 py-1 rounded bg-slate-700">🔁 Təkrar</button>
         <button type="button" data-vc="speed" id="vidSpeedBtn" class="px-2 py-1 rounded bg-slate-700">1x</button>
+        <button type="button" data-vc="size" id="vidSizeBtn" class="px-2 py-1 rounded bg-slate-700">▭ Böyük</button>
         <button type="button" data-vc="pin" id="vidPinBtn" class="px-2 py-1 rounded bg-emerald-600">📌</button>
         <span class="flex items-center gap-1">Sinxron
           <button type="button" data-vc="offm" class="px-1.5 py-1 rounded bg-slate-700">−</button>
@@ -537,6 +538,16 @@
   };
 
   // Pleyer düymələri
+  // Video ölçüsü: Böyük / Orta / Kiçik
+  const SIZES = [['Böyük', 100], ['Orta', 70], ['Kiçik', 48]];
+  let sizeI = Math.min(2, Math.max(0, +(localStorage.getItem('qda_vid_size') || 0)));
+  function applySize() {
+    $('vidFrameBox').style.width = SIZES[sizeI][1] + '%';
+    $('vidSizeBtn').textContent = '▭ ' + SIZES[sizeI][0];
+    setTimeout(layoutPin, 200);
+  }
+  applySize();
+
   const SPEEDS = [1, 0.75, 0.5];
   let speedI = 0;
   document.getElementById('vidPlayerWrap').addEventListener('click', (e) => {
@@ -553,7 +564,8 @@
       loopOn = !loopOn; loopCue = activeIdx >= 0 ? activeIdx : loopCue;
       b.className = `px-2 py-1 rounded ${loopOn ? 'bg-emerald-600' : 'bg-slate-700'}`;
       showToast(loopOn ? 'Cari cümlə təkrarlanacaq' : 'Təkrar dayandırıldı');
-    } else if (a === 'speed') { speedI = (speedI + 1) % SPEEDS.length; setRate(SPEEDS[speedI]); b.textContent = SPEEDS[speedI] + 'x'; }
+    } else if (a === 'size') { sizeI = (sizeI + 1) % SIZES.length; localStorage.setItem('qda_vid_size', sizeI); applySize(); }
+    else if (a === 'speed') { speedI = (speedI + 1) % SPEEDS.length; setRate(SPEEDS[speedI]); b.textContent = SPEEDS[speedI] + 'x'; }
     else if (a === 'offm' || a === 'offp') {
       if (!cur) return;
       cur.offset = Math.round(((cur.offset || 0) + (a === 'offp' ? 0.5 : -0.5)) * 10) / 10;
