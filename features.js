@@ -480,6 +480,7 @@
   });
 
   // Yedəkdə (JSON) bilinən sözlər də olsun
+  window.qdaKnown = { has: (t) => known.has(norm(t)), btn: (t, extra) => knownBtn(t, extra) };
   window.qdaKnownWords = {
     get: () => [...known],
     merge: (arr, langs) => { (arr || []).forEach(x => { const k = norm(x); known.add(k); if (langs && langs[k] && !knownLang[k]) knownLang[k] = langs[k]; }); saveKnown(); markKnown(); if (state.activeTab === 'known') renderKnownCard(); }

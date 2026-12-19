@@ -1,0 +1,487 @@
+// QDA Studio — Video bölməsi: YouTube / telefondakı video + SRT altyazı ilə öyrənmə
+(function () {
+  const LIB_KEY = 'qda_videos_v1';
+  const host = document.getElementById('tab-video');
+  if (!host) return;
+
+  // ---------- Yaddaş ----------
+  let lib = [];
+  try { lib = JSON.parse(localStorage.getItem(LIB_KEY) || '[]') || []; } catch (e) {}
+  const saveLib = () => { try { localStorage.setItem(LIB_KEY, JSON.stringify(lib)); } catch (e) { showToast('Yaddaş doludur — köhnə videoları silin'); } };
+  let cur = null;          // aktiv video qeydi
+  let cues = [];           // [{s, e, t}]
+  let ytPlayer = null, ytReady = false, localUrl = null;
+  let loopCue = null, loopOn = false, activeIdx = -1, autoScroll = true;
+  const fmt = (sec) => { sec = Math.max(0, sec || 0); const m = Math.floor(sec / 60), s = Math.floor(sec % 60); return `${m}:${String(s).padStart(2, '0')}`; };
+  const pair = () => getPair();
+  const knownBtnHtml = (text) => window.qdaKnown ? window.qdaKnown.btn(text, 'shrink-0') : '';
+
+  // ---------- Altyazı oxuma (SRT / VTT / transkript) ----------
+  function toSec(ts) {
+    const p = ts.replace(',', '.').split(':').map(Number);
+    return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1];
+  }
+  const cleanText = (t) => t.replace(/<[^>]+>/g, '').replace(/\{[^}]*\}/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  function parseSubs(raw) {
+    const text = String(raw || '').replace(/\r/g, '').replace(/^\uFEFF/, '');
+    const out = [];
+    const re = /((?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*((?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3})[^\n]*\n([\s\S]*?)(?=\n\s*\n|\n\d+\s*\n(?:\d{1,2}:)?\d{1,2}:\d{2}|$)/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const t = cleanText(m[3].split('\n').filter(l => !/^\d+$/.test(l.trim())).join(' '));
+      if (t) out.push({ s: toSec(m[1]), e: toSec(m[2]), t });
+    }
+    if (!out.length) {
+      // YouTube transkripti: "0:12" sətri + mətn sətri (və ya eyni sətirdə)
+      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+      for (let i = 0; i < lines.length; i++) {
+        const mm = lines[i].match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s*(.*)$/);
+        if (!mm) continue;
+        let t = mm[2];
+        if (!t && lines[i + 1] && !/^\d{1,2}:\d{2}/.test(lines[i + 1])) t = lines[++i];
+        if (t) out.push({ s: toSec(mm[1] + '.0'), e: 0, t: cleanText(t) });
+      }
+      out.forEach((c, i) => { c.e = out[i + 1] ? out[i + 1].s : c.s + 4; });
+    }
+    // Avtomatik altyazıdakı təkrarları birləşdir
+    const merged = [];
+    out.sort((a, b) => a.s - b.s).forEach(c => {
+      const last = merged[merged.length - 1];
+      if (last && (last.t === c.t || last.t.endsWith(c.t))) { last.e = Math.max(last.e, c.e); return; }
+      if (last && c.t.startsWith(last.t) && c.s - last.s < 3) { last.t = c.t; last.e = Math.max(last.e, c.e); return; }
+      merged.push({ ...c });
+    });
+    return merged;
+  }
+
+  function ytIdFrom(url) {
+    const u = String(url || '').trim();
+    const m = u.match(/(?:youtu\.be\/|v=|\/shorts\/|\/embed\/|\/live\/)([A-Za-z0-9_-]{11})/) || u.match(/^([A-Za-z0-9_-]{11})$/);
+    return m ? m[1] : null;
+  }
+
+  // ---------- Görünüş ----------
+  host.innerHTML = `
+  <div class="max-w-3xl mx-auto space-y-3">
+    <div id="vidSetup" class="bg-white border border-slate-200 rounded-xl p-3 space-y-3">
+      <div class="flex items-center justify-between"><h3 class="text-sm font-bold text-slate-900">🎬 Video ilə öyrən</h3>
+        <button type="button" id="vidLibToggle" class="text-[11px] font-semibold px-2 py-1 rounded-lg bg-slate-100 text-slate-700">📚 Videolarım (<span id="vidLibCount">0</span>)</button></div>
+      <div id="vidLib" class="hidden space-y-1 max-h-56 overflow-y-auto scroll-thin"></div>
+      <button type="button" id="vidSetupShow" class="hidden w-full text-[11px] font-semibold py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600">⚙ Başqa video / altyazı aç</button>
+      <div id="vidSetupBody" class="space-y-3">
+      <div class="space-y-1.5">
+        <p class="text-[11px] font-bold text-slate-600">① Video</p>
+        <div class="flex gap-1.5">
+          <input id="vidUrl" type="url" inputmode="url" placeholder="YouTube linkini yapışdırın..." class="flex-1 min-w-0 px-3 py-2 text-sm rounded-lg border border-slate-200 focus:outline-none focus:border-brand-500">
+          <button type="button" id="vidOpenBtn" class="px-3 py-2 rounded-lg bg-brand-600 text-white text-sm font-semibold">Aç</button>
+        </div>
+        <label class="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg border border-dashed border-slate-300 text-xs font-semibold text-slate-600 cursor-pointer">
+          📁 və ya telefondan video seç (MP4)<input id="vidFile" type="file" accept="video/*" class="hidden"></label>
+      </div>
+      <div class="space-y-1.5">
+        <p class="text-[11px] font-bold text-slate-600">② Altyazı (SRT)</p>
+        <label class="flex items-center justify-center gap-1.5 w-full px-3 py-2.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold cursor-pointer">
+          📄 Altyazı faylı seç (.srt / .vtt)<input id="vidSrtFile" type="file" accept=".srt,.vtt,.txt,text/plain,application/x-subrip" class="hidden"></label>
+        <details class="text-xs"><summary class="text-slate-500 cursor-pointer">və ya altyazı mətnini yapışdır</summary>
+          <textarea id="vidSrtText" rows="4" placeholder="SRT və ya YouTube transkript mətnini bura yapışdırın..." class="mt-1.5 w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none"></textarea>
+          <button type="button" id="vidSrtPasteBtn" class="mt-1 w-full py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold">Altyazını yüklə</button>
+        </details>
+        <p id="vidSubInfo" class="text-[11px] text-slate-500"></p>
+      </div>
+      </div>
+    </div>
+
+    <div id="vidPlayerWrap" class="hidden bg-black rounded-xl overflow-hidden sticky top-0 z-20">
+      <div class="relative w-full" style="padding-top:56.25%"><div id="vidYt" class="absolute inset-0"></div>
+        <video id="vidLocal" class="hidden absolute inset-0 w-full h-full bg-black" playsinline controls></video></div>
+      <div class="flex items-center justify-between gap-1 px-2 py-1.5 bg-slate-900 text-white text-xs">
+        <button type="button" data-vc="prev" class="px-2 py-1 rounded bg-slate-700">⏮ Əvvəlki</button>
+        <button type="button" data-vc="back" class="px-2 py-1 rounded bg-slate-700">−5s</button>
+        <button type="button" data-vc="play" id="vidPlayBtn" class="px-3 py-1 rounded bg-brand-600 font-bold">▶</button>
+        <button type="button" data-vc="fwd" class="px-2 py-1 rounded bg-slate-700">+5s</button>
+        <button type="button" data-vc="next" class="px-2 py-1 rounded bg-slate-700">Növbəti ⏭</button>
+      </div>
+      <div class="flex items-center justify-between gap-1 px-2 pb-1.5 bg-slate-900 text-white text-[11px]">
+        <button type="button" data-vc="loop" id="vidLoopBtn" class="px-2 py-1 rounded bg-slate-700">🔁 Cümləni təkrarla</button>
+        <button type="button" data-vc="speed" id="vidSpeedBtn" class="px-2 py-1 rounded bg-slate-700">1x</button>
+        <span class="flex items-center gap-1">Sinxron
+          <button type="button" data-vc="offm" class="px-1.5 py-1 rounded bg-slate-700">−</button>
+          <span id="vidOffset">0.0s</span>
+          <button type="button" data-vc="offp" class="px-1.5 py-1 rounded bg-slate-700">+</button></span>
+      </div>
+      <div id="vidNowLine" class="px-3 py-2 bg-slate-800 text-white text-sm leading-snug min-h-[2.5rem]"></div>
+    </div>
+
+    <div id="vidWordPanel" class="hidden bg-white border border-amber-200 rounded-xl p-3 space-y-2"></div>
+
+    <div id="vidCuesCard" class="hidden bg-white border border-slate-200 rounded-xl p-3">
+      <div class="flex items-center gap-1.5 mb-2">
+        <input id="vidSearch" type="search" placeholder="Altyazıda axtar..." class="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none">
+        <label class="text-[10px] font-semibold text-slate-600 flex items-center gap-1"><input id="vidAutoScroll" type="checkbox" checked> Izlə</label>
+        <button type="button" id="vidToDocBtn" class="text-[10px] font-semibold px-2 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200" title="Altyazını Sənədlərə əlavə et (Analiz üçün)">→ Sənəd</button>
+      </div>
+      <p class="text-[10px] text-slate-400 mb-1.5">Sözə toxunun → hansı cümlələrdə keçir. Vaxta / cümləyə toxunun → video ora keçir.</p>
+      <div id="vidCues" class="space-y-1 max-h-[55vh] overflow-y-auto scroll-thin"></div>
+    </div>
+  </div>`;
+
+  const $ = (id) => document.getElementById(id);
+  document.head.insertAdjacentHTML('beforeend', `<style>
+    .vid-cue{display:flex;gap:8px;padding:6px 8px;border-radius:8px;border:1px solid #f1f5f9;background:#f8fafc;cursor:pointer}
+    .vid-cue.active{background:#eef2ff;border-color:#a5b4fc;box-shadow:inset 3px 0 0 #6366f1}
+    .vid-cue .vt{font-size:10px;font-weight:700;color:#6366f1;min-width:38px;padding-top:2px}
+    .vid-cue p{font-size:13px;line-height:1.45;color:#1e293b}
+    #vidNowLine .tap-word{cursor:pointer}
+  </style>`);
+
+  // ---------- Pleyer ----------
+  function loadYtApi() {
+    return new Promise((res) => {
+      if (window.YT && window.YT.Player) return res();
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { if (prev) try { prev(); } catch (e) {} res(); };
+      if (!document.getElementById('ytApiScript')) {
+        const sc = document.createElement('script');
+        sc.id = 'ytApiScript'; sc.src = 'https://www.youtube.com/iframe_api';
+        sc.onerror = () => showToast('YouTube yüklənmədi — internet bağlantısını yoxlayın');
+        document.head.appendChild(sc);
+      }
+    });
+  }
+  const isYt = () => cur && cur.type === 'yt';
+  const vEl = () => $('vidLocal');
+  function curTime() {
+    try { return isYt() ? (ytPlayer && ytReady ? ytPlayer.getCurrentTime() : 0) : vEl().currentTime; } catch (e) { return 0; }
+  }
+  function seek(t, play = true) {
+    t = Math.max(0, t);
+    if (isYt()) { if (ytPlayer && ytReady) { ytPlayer.seekTo(t, true); if (play) ytPlayer.playVideo(); } }
+    else { const v = vEl(); if (v.src) { v.currentTime = t; if (play) v.play().catch(() => {}); } }
+  }
+  function isPlaying() {
+    try { return isYt() ? ytPlayer && ytReady && ytPlayer.getPlayerState() === 1 : !vEl().paused; } catch (e) { return false; }
+  }
+  function togglePlay() {
+    if (isYt()) { if (!ytPlayer || !ytReady) return; isPlaying() ? ytPlayer.pauseVideo() : ytPlayer.playVideo(); }
+    else { const v = vEl(); if (!v.src) return; v.paused ? v.play().catch(() => {}) : v.pause(); }
+  }
+  function setRate(r) {
+    try { if (isYt()) ytPlayer && ytPlayer.setPlaybackRate(r); else vEl().playbackRate = r; } catch (e) {}
+  }
+
+  async function openYt(id) {
+    $('vidPlayerWrap').classList.remove('hidden');
+    vEl().classList.add('hidden'); vEl().pause?.();
+    $('vidYt').classList.remove('hidden');
+    await loadYtApi();
+    if (ytPlayer && ytReady) { ytPlayer.cueVideoById({ videoId: id, startSeconds: cur?.lastTime || 0 }); return; }
+    $('vidYt').innerHTML = '<div id="vidYtInner" class="w-full h-full"></div>';
+    ytReady = false;
+    ytPlayer = new YT.Player('vidYtInner', {
+      videoId: id, width: '100%', height: '100%',
+      playerVars: { playsinline: 1, rel: 0, modestbranding: 1, cc_load_policy: 0, start: Math.floor(cur?.lastTime || 0) },
+      events: {
+        onReady: () => { ytReady = true; },
+        onError: (e) => showToast(e.data === 101 || e.data === 150 ? 'Bu videonun sahibi başqa saytlarda göstərilməsini bağlayıb' : 'Video açılmadı')
+      }
+    });
+  }
+  function openLocal(file) {
+    if (localUrl) URL.revokeObjectURL(localUrl);
+    localUrl = URL.createObjectURL(file);
+    $('vidPlayerWrap').classList.remove('hidden');
+    $('vidYt').classList.add('hidden');
+    try { ytPlayer && ytReady && ytPlayer.pauseVideo(); } catch (e) {}
+    const v = vEl();
+    v.classList.remove('hidden');
+    v.src = localUrl;
+    v.onloadedmetadata = () => { if (cur?.lastTime) v.currentTime = cur.lastTime; };
+  }
+
+  // ---------- Kitabxana ----------
+  function upsert(rec) {
+    const i = lib.findIndex(x => x.id === rec.id);
+    if (i >= 0) lib[i] = rec; else lib.unshift(rec);
+    saveLib(); renderLib();
+  }
+  function renderLib() {
+    $('vidLibCount').textContent = lib.length;
+    $('vidLib').innerHTML = lib.length ? lib.map(v => `
+      <div class="flex items-center gap-2 p-2 rounded-lg border ${cur && cur.id === v.id ? 'border-brand-300 bg-brand-50' : 'border-slate-100 bg-slate-50'}" data-vlib="${v.id}">
+        <span class="text-lg">${v.type === 'yt' ? '▶️' : '🎞'}</span>
+        <div class="flex-1 min-w-0"><p class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(v.title)}</p>
+          <p class="text-[10px] text-slate-500">${v.cues?.length || 0} cümlə • ${fmt(v.lastTime || 0)}-də qalmısınız</p></div>
+        <button type="button" data-vlib-del="${v.id}" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-rose-200 text-rose-700">Sil</button>
+      </div>`).join('') : '<p class="text-xs text-slate-400 text-center py-3">Hələ video yoxdur.</p>';
+  }
+  function selectRec(rec) {
+    cur = rec;
+    cues = rec.cues || [];
+    activeIdx = -1;
+    $('vidOffset').textContent = (rec.offset || 0).toFixed(1) + 's';
+    if (rec.type === 'yt') openYt(rec.ytId);
+    else {
+      $('vidPlayerWrap').classList.add('hidden');
+      showToast(`"${rec.title}" videosunu yenidən seçin (📁 düyməsi) — altyazı yadda qalıb`);
+    }
+    renderCues(); renderLib(); updateSubInfo();
+  }
+  function setSetupCollapsed(c) {
+    $('vidSetupBody').classList.toggle('hidden', c);
+    $('vidSetupShow').classList.toggle('hidden', !c);
+  }
+  function updateSubInfo() {
+    setSetupCollapsed(!!(cur && cues.length && !$('vidPlayerWrap').classList.contains('hidden')));
+    $('vidSubInfo').innerHTML = cur
+      ? (cues.length ? `✅ <b>${escapeHtml(cur.title)}</b>: ${cues.length} cümlə yükləndi.` : `⚠️ <b>${escapeHtml(cur.title)}</b>: altyazı hələ yüklənməyib.`)
+      : 'Əvvəl videonu açın, sonra altyazını seçin.';
+  }
+
+  // ---------- Altyazı siyahısı ----------
+  function renderCues() {
+    const card = $('vidCuesCard');
+    if (!cues.length) { card.classList.add('hidden'); $('vidNowLine').innerHTML = ''; return; }
+    card.classList.remove('hidden');
+    const q = ($('vidSearch').value || '').trim().toLowerCase();
+    $('vidCues').innerHTML = cues.map((c, i) => (q && !c.t.toLowerCase().includes(q)) ? '' : `
+      <div class="vid-cue ${i === activeIdx ? 'active' : ''}" data-cue="${i}">
+        <span class="vt">${fmt(c.s)}</span><p>${wrapWordsForTap(escapeHtml(c.t))}</p>
+      </div>`).join('');
+  }
+  function setActive(i) {
+    if (i === activeIdx) return;
+    const box = $('vidCues');
+    box.querySelector('.vid-cue.active')?.classList.remove('active');
+    activeIdx = i;
+    const el = box.querySelector(`[data-cue="${i}"]`);
+    if (el) { el.classList.add('active'); if (autoScroll && $('vidCuesCard').getBoundingClientRect().top < window.innerHeight) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    $('vidNowLine').innerHTML = i >= 0 && cues[i] ? wrapWordsForTap(escapeHtml(cues[i].t)) : '';
+  }
+  function cueAt(t) {
+    for (let i = cues.length - 1; i >= 0; i--) if (t >= cues[i].s - 0.05) return t <= Math.max(cues[i].e, cues[i].s + 0.5) + 0.3 ? i : (cues[i + 1] ? -1 : i);
+    return -1;
+  }
+  function playCue(i) {
+    const c = cues[i]; if (!c) return;
+    loopCue = i;
+    setActive(i);
+    seek(c.s + (cur?.offset || 0) - 0.15);
+  }
+
+  // Zaman izləyicisi
+  let saveTick = 0;
+  setInterval(() => {
+    if (!cur || !cues.length || state.activeTab !== 'video') return;
+    const t = curTime() - (cur.offset || 0);
+    const i = cueAt(t);
+    if (i !== -1) setActive(i);
+    $('vidPlayBtn').textContent = isPlaying() ? '⏸' : '▶';
+    if (loopOn && loopCue != null && cues[loopCue]) {
+      const c = cues[loopCue];
+      if (t > Math.max(c.e, c.s + 1) + 0.15 || t < c.s - 1.5) seek(c.s + (cur.offset || 0) - 0.15);
+    }
+    if (++saveTick % 20 === 0 && isPlaying()) { cur.lastTime = curTime(); saveLib(); }
+  }, 250);
+
+  // ---------- Söz paneli ----------
+  function wordRegex(w) {
+    const safe = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^\\p{L}])(${safe})(?=$|[^\\p{L}])`, 'giu');
+  }
+  async function showWord(word, fromIdx) {
+    const panel = $('vidWordPanel');
+    const rx = wordRegex(word);
+    const hits = [];
+    let total = 0;
+    cues.forEach((c, i) => { const n = (c.t.match(rx) || []).length; if (n) { hits.push(i); total += n; } });
+    const src = pair().split('|')[0] || 'de';
+    const langs = ['az', 'ru', 'tr', 'en', 'de'].filter(l => l !== src);
+    panel.classList.remove('hidden');
+    panel.innerHTML = `
+      <div class="flex items-start justify-between gap-2">
+        <div><p class="text-base font-bold text-slate-900">${escapeHtml(word)}</p>
+          <p class="text-[11px] text-indigo-700 font-semibold">${total}× • ${hits.length} cümlədə (bu videoda)</p></div>
+        <button type="button" data-vw="close" class="text-slate-400 text-sm px-1">✕</button>
+      </div>
+      <div class="flex flex-wrap gap-1">${langs.map(l => `<span class="ml-chip"><b>${l}</b><span data-vw-tr="${l}">…</span></span>`).join('')}</div>
+      <div class="flex flex-wrap gap-1">
+        ${knownBtnHtml(word)}
+        <button type="button" data-vw="save" class="text-[10px] font-bold px-1.5 py-0.5 rounded border border-amber-300 bg-white text-amber-700">★ Dəftər</button>
+        <button type="button" data-vw="speak" class="text-[10px] font-bold px-1.5 py-0.5 rounded border border-indigo-200 bg-white text-indigo-700">🔊</button>
+        <button type="button" data-vw="copy" class="text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-700">Kopyala</button>
+      </div>
+      <div class="space-y-1 max-h-64 overflow-y-auto scroll-thin">
+        ${hits.map(i => `
+          <div class="p-2 rounded-lg bg-slate-50 border border-slate-100" data-vw-cue="${i}">
+            <div class="flex items-start gap-2">
+              <button type="button" data-vw="play" class="shrink-0 text-[10px] font-bold px-1.5 py-1 rounded bg-brand-600 text-white">▶ ${fmt(cues[i].s)}</button>
+              <p class="text-xs text-slate-800 flex-1">${escapeHtml(cues[i].t).replace(wordRegex(escapeHtml(word)), '$1<span class="search-hit">$2</span>')}</p>
+            </div>
+            <p data-vw-out class="hidden text-[11px] text-emerald-800 mt-1"></p>
+            <div class="flex flex-wrap gap-1 mt-1">
+              <button type="button" data-vw="ctr" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
+              <button type="button" data-vw="cspeak" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700">🔊</button>
+              ${knownBtnHtml(cues[i].t)}
+            </div>
+          </div>`).join('')}
+      </div>`;
+    panel.dataset.word = word;
+    if (document.getElementById('autoSpeakToggle')?.checked) speakText(word, pair());
+    langs.forEach(async (l) => {
+      const tr = await fetchTranslation(word, `${src}|${l}`);
+      const el = panel.querySelector(`[data-vw-tr="${l}"]`);
+      if (el && panel.dataset.word === word) el.textContent = tr || '—';
+    });
+  }
+
+  // ---------- Hadisələr ----------
+  $('vidOpenBtn').onclick = () => {
+    const id = ytIdFrom($('vidUrl').value);
+    if (!id) { showToast('YouTube linki tanınmadı'); return; }
+    let rec = lib.find(x => x.type === 'yt' && x.ytId === id);
+    if (!rec) rec = { id: 'yt_' + id, type: 'yt', ytId: id, title: 'YouTube: ' + id, cues: [], offset: 0, lastTime: 0, added: Date.now() };
+    upsert(rec);
+    selectRec(rec);
+    $('vidUrl').value = '';
+    showToast(rec.cues.length ? 'Video açıldı — altyazı yadda idi' : 'Video açıldı. İndi ② Altyazı faylını seçin');
+  };
+  $('vidUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('vidOpenBtn').click(); });
+  $('vidFile').onchange = (e) => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    let rec = lib.find(x => x.type === 'local' && x.fileName === f.name);
+    if (!rec) rec = { id: 'lc_' + Date.now(), type: 'local', fileName: f.name, title: f.name.replace(/\.[^.]+$/, ''), cues: [], offset: 0, lastTime: 0, added: Date.now() };
+    cur = rec; cues = rec.cues || []; activeIdx = -1;
+    $('vidOffset').textContent = (rec.offset || 0).toFixed(1) + 's';
+    upsert(rec); openLocal(f); renderCues(); updateSubInfo();
+    showToast(cues.length ? 'Video açıldı — altyazı yadda idi' : 'Video açıldı. İndi ② Altyazı faylını seçin');
+  };
+  function applySubs(raw, name) {
+    const parsed = parseSubs(raw);
+    if (!parsed.length) { showToast('Altyazı oxunmadı — SRT/VTT formatını yoxlayın'); return; }
+    if (!cur) {
+      cur = { id: 'sub_' + Date.now(), type: 'none', title: (name || 'Altyazı').replace(/\.[^.]+$/, ''), cues: [], offset: 0, lastTime: 0, added: Date.now() };
+    }
+    if (name && /^YouTube: /.test(cur.title)) cur.title = name.replace(/\.(srt|vtt|txt)$/i, '').replace(/^\[[^\]]*\]\s*/, '').slice(0, 80);
+    cur.cues = parsed; cues = parsed; activeIdx = -1;
+    upsert(cur); renderCues(); updateSubInfo();
+    showToast(`✅ ${parsed.length} cümlə yükləndi. Sözə toxunun!`);
+    $('vidCuesCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  $('vidSrtFile').onchange = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (f) applySubs(await f.text(), f.name);
+  };
+  $('vidSrtPasteBtn').onclick = () => applySubs($('vidSrtText').value, '');
+  $('vidSearch').oninput = () => renderCues();
+  $('vidAutoScroll').onchange = (e) => { autoScroll = e.target.checked; };
+  $('vidLibToggle').onclick = () => $('vidLib').classList.toggle('hidden');
+  $('vidSetupShow').onclick = () => setSetupCollapsed(false);
+  $('vidLib').onclick = (e) => {
+    const del = e.target.closest('[data-vlib-del]');
+    if (del) {
+      if (!confirm('Bu video siyahıdan silinsin?')) return;
+      lib = lib.filter(x => x.id !== del.dataset.vlibDel); saveLib();
+      if (cur && cur.id === del.dataset.vlibDel) { cur = null; cues = []; renderCues(); $('vidPlayerWrap').classList.add('hidden'); updateSubInfo(); }
+      renderLib(); return;
+    }
+    const row = e.target.closest('[data-vlib]');
+    if (row) { const rec = lib.find(x => x.id === row.dataset.vlib); if (rec) selectRec(rec); }
+  };
+  $('vidToDocBtn').onclick = () => {
+    if (!cues.length) return;
+    const text = cues.map(c => c.t).join('\n');
+    const chunks = []; let b = '';
+    text.split('\n').forEach(l => { if (b && b.length + l.length > 2500) { chunks.push(b); b = ''; } b += (b ? '\n' : '') + l; });
+    if (b) chunks.push(b);
+    pushUndo('Video altyazısı sənədə əlavə olundu');
+    const doc = { id: uid('doc'), name: `🎬 ${cur?.title || 'Video'}`, type: 'txt', pages: chunks.map((t, i) => ({ page: i + 1, text: t })), memo: '', createdAt: new Date().toISOString() };
+    state.docs.push(doc);
+    state.activeDocId = doc.id;
+    saveState(); renderAll();
+    showToast('Altyazı Sənədlərə əlavə olundu — Analiz bölməsində tezliyə baxa bilərsiniz');
+  };
+
+  // Altyazı siyahısında toxunuş
+  $('vidCues').onclick = (e) => {
+    const w = e.target.closest('.tap-word');
+    const row = e.target.closest('[data-cue]');
+    if (!row) return;
+    const i = +row.dataset.cue;
+    if (w) { showWord((w.dataset.tapWord || w.textContent).trim(), i); $('vidWordPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
+    playCue(i);
+  };
+  $('vidNowLine').onclick = (e) => {
+    const w = e.target.closest('.tap-word');
+    if (w) { try { isPlaying() && togglePlay(); } catch (x) {} showWord((w.dataset.tapWord || w.textContent).trim(), activeIdx); }
+  };
+
+  // Söz paneli düymələri
+  $('vidWordPanel').onclick = async (e) => {
+    const b = e.target.closest('[data-vw]');
+    if (!b) return;
+    const panel = $('vidWordPanel');
+    const word = panel.dataset.word;
+    const cueEl = b.closest('[data-vw-cue]');
+    const ci = cueEl ? +cueEl.dataset.vwCue : -1;
+    const act = b.dataset.vw;
+    if (act === 'close') { panel.classList.add('hidden'); return; }
+    if (act === 'save') addWordToVocab(word, '', cues[ci]?.t || cues.find(c => wordRegex(word).test(c.t))?.t || '');
+    else if (act === 'speak') speakText(word, pair());
+    else if (act === 'copy') copyToClipboard(word, 'Kopyalandı');
+    else if (act === 'play') playCue(ci);
+    else if (act === 'cspeak') speakText(cues[ci].t, pair());
+    else if (act === 'ctr') {
+      const out = cueEl.querySelector('[data-vw-out]');
+      out.classList.remove('hidden'); out.textContent = 'Tərcümə edilir...';
+      out.textContent = (await fetchTranslation(cues[ci].t, pair())) || 'Tərcümə tapılmadı';
+    }
+  };
+
+  // Pleyer düymələri
+  const SPEEDS = [1, 0.75, 0.5];
+  let speedI = 0;
+  document.getElementById('vidPlayerWrap').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-vc]');
+    if (!b) return;
+    const a = b.dataset.vc;
+    const t = curTime();
+    if (a === 'play') togglePlay();
+    else if (a === 'back') seek(t - 5);
+    else if (a === 'fwd') seek(t + 5);
+    else if (a === 'prev') playCue(Math.max(0, (activeIdx >= 0 ? activeIdx : 0) - 1));
+    else if (a === 'next') playCue(Math.min(cues.length - 1, activeIdx + 1));
+    else if (a === 'loop') {
+      loopOn = !loopOn; loopCue = activeIdx >= 0 ? activeIdx : loopCue;
+      b.className = `px-2 py-1 rounded ${loopOn ? 'bg-emerald-600' : 'bg-slate-700'}`;
+      showToast(loopOn ? 'Cari cümlə təkrarlanacaq' : 'Təkrar dayandırıldı');
+    } else if (a === 'speed') { speedI = (speedI + 1) % SPEEDS.length; setRate(SPEEDS[speedI]); b.textContent = SPEEDS[speedI] + 'x'; }
+    else if (a === 'offm' || a === 'offp') {
+      if (!cur) return;
+      cur.offset = Math.round(((cur.offset || 0) + (a === 'offp' ? 0.5 : -0.5)) * 10) / 10;
+      $('vidOffset').textContent = cur.offset.toFixed(1) + 's'; saveLib();
+    }
+  });
+
+  // Video dəyişəndə səsli tərcümə zamanı videonu saxla; tab dəyişəndə dayandır
+  const origSwitch = window.switchTab;
+  if (typeof origSwitch === 'function') {
+    window.switchTab = switchTab = function (tab) {
+      if (tab !== 'video' && isPlaying()) { try { togglePlay(); } catch (e) {} if (cur) { cur.lastTime = curTime(); saveLib(); } }
+      return origSwitch.apply(this, arguments);
+    };
+  }
+  window.addEventListener('pagehide', () => { if (cur && (cur.type === 'yt' || vEl().src)) { cur.lastTime = curTime(); saveLib(); } });
+
+  renderLib(); updateSubInfo();
+  if (lib[0] && lib[0].type === 'yt') { cur = lib[0]; cues = cur.cues || []; renderCues(); renderLib(); updateSubInfo(); }
+  if (state.activeTab === 'video' && cur && cur.type === 'yt') openYt(cur.ytId);
+  // Video tabına ilk keçəndə son YouTube videosunu aç
+  const origSwitch2 = window.switchTab;
+  window.switchTab = switchTab = function (tab) {
+    const r = origSwitch2.apply(this, arguments);
+    if (tab === 'video' && cur && cur.type === 'yt' && !ytPlayer) openYt(cur.ytId);
+    return r;
+  };
+  window.__qdaVideo = { parseSubs, ytIdFrom, get cues() { return cues; }, get cur() { return cur; } };
+})();

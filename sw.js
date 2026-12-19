@@ -1,6 +1,6 @@
 // QDA Studio service worker: oflayn işləmək üçün tətbiq və CDN kitabxanalarını keşləyir
-const CACHE = 'qda-studio-v15';
-const APP_SHELL = ['./', './index.html', './manifest.json', './icon.svg','./app1.js','./app2.js','./app3.js','./app4.js','./app5.js','./app6.js','./fixes.js','./features.js'];
+const CACHE = 'qda-studio-v16';
+const APP_SHELL = ['./', './index.html', './manifest.json', './icon.svg','./app1.js','./app2.js','./app3.js','./app4.js','./app5.js','./app6.js','./fixes.js','./features.js','./video.js'];
 const CDN_HOSTS = ['cdn.tailwindcss.com', 'cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', (e) => {
