@@ -473,6 +473,15 @@
         if (!b) return;
         const row = b.closest('[data-kitem]');
         const text = row.dataset.kitem;
+        const outEl = row.querySelector('[data-kout]');
+        const withTr = () => (outEl && !outEl.classList.contains('hidden') && outEl.textContent && outEl.textContent !== '...') ? `${text} — ${outEl.textContent}` : text;
+        if (b.dataset.kact === 'copy') { copyToClipboard(withTr(), 'Kopyalandı'); return; }
+        if (b.dataset.kact === 'share') {
+          const msg = withTr();
+          if (navigator.share) { try { await navigator.share({ text: msg }); } catch (er) {} }
+          else copyToClipboard(msg, 'Paylaşma yoxdur — kopyalandı');
+          return;
+        }
         if (b.dataset.kact === 'speak') speakText(text, getPair());
         else if (b.dataset.kact === 'del') {
           known.delete(text); delete knownLang[text]; saveKnown(); markKnown(); renderKnownCard();
@@ -504,13 +513,13 @@
     const items = (kTab === 'words' ? st.words : st.sents).filter(x => !q || x.includes(q));
     document.getElementById('knownList').innerHTML = items.length ? items.map(x => `
       <div class="p-2 rounded-lg bg-slate-50 border border-slate-100" data-kitem="${escapeHtml(x)}">
-        <div class="flex items-start justify-between gap-2">
-          <p class="text-xs text-slate-800 flex-1">${escapeHtml(x)}</p>
-          <div class="flex gap-1 shrink-0">
-            <button type="button" data-kact="speak" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700">🔊</button>
-            <button type="button" data-kact="tr" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
-            <button type="button" data-kact="del" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-rose-200 text-rose-700">Sil</button>
-          </div>
+        <p class="text-xs text-slate-800">${escapeHtml(x)}</p>
+        <div class="flex flex-wrap gap-1 mt-1.5">
+          <button type="button" data-kact="speak" class="text-[11px] px-2 py-1 rounded bg-white border border-indigo-200 text-indigo-700">🔊</button>
+          <button type="button" data-kact="tr" class="text-[11px] px-2 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
+          <button type="button" data-kact="copy" class="text-[11px] px-2 py-1 rounded bg-white border border-slate-300 text-slate-700">📋 Kopyala</button>
+          <button type="button" data-kact="share" class="text-[11px] px-2 py-1 rounded bg-white border border-sky-300 text-sky-700">📤 Paylaş</button>
+          <button type="button" data-kact="del" class="text-[11px] px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 ml-auto">Sil</button>
         </div>
         <p data-kout class="hidden text-[11px] text-emerald-800 mt-1"></p>
       </div>`).join('') : `<p class="text-xs text-slate-400 text-center py-6">${q ? 'Tapılmadı.' : 'Hələ heç nə yoxdur. Sənəddə söz, cümlə və ya ifadəyə toxunub "+ Bilirəm" basın.'}</p>`;
