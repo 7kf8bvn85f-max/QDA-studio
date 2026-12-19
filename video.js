@@ -170,9 +170,9 @@
     .vw-w.vw-on{background:#d1fae5;color:#065f46}
     .vw-tip{display:inline-block;margin:0 3px;padding:0 5px;border-radius:6px;background:#065f46;color:#fff;font-size:10.5px;font-weight:600;line-height:1.6;vertical-align:baseline}
     .vid-cue{content-visibility:auto;contain-intrinsic-size:auto 56px}
-    .vid-close-bar{position:sticky;bottom:-12px;margin:6px -12px -12px;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));background:linear-gradient(to top,#fff 75%,rgba(255,255,255,0))}
-    .vid-close-bar button{width:100%;height:46px;border-radius:12px;background:#0f172a;color:#fff;font-weight:700;font-size:15px}
-    .vid-x{width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-radius:999px;background:#f1f5f9;color:#334155;font-size:18px;flex-shrink:0}
+    .vid-close-bar{position:sticky;bottom:-12px;margin:4px -12px -12px;padding:6px 12px 8px;display:flex;justify-content:center;background:linear-gradient(to top,#fff 70%,rgba(255,255,255,0))}
+    .vid-close-bar button{height:32px;padding:0 18px;border-radius:999px;background:#334155;color:#fff;font-weight:600;font-size:12px}
+    .vid-x{width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:999px;background:#f1f5f9;color:#334155;font-size:14px;flex-shrink:0}
   </style>`);
 
   // Oynatma mövqeyi ayrıca kiçik açarda (bütün kitabxananı yazmamaq üçün)
