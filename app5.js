@@ -156,7 +156,8 @@
           ? 'tab-btn-mobile flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-semibold text-brand-700 bg-brand-50/70 transition'
           : 'tab-btn-mobile flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-semibold text-slate-500 transition';
       });
-      ['workspace', 'graph', 'analysis', 'study', 'compare'].forEach(t => {
+      ['workspace', 'graph', 'analysis', 'study', 'compare', 'known'].forEach(t => {
+        if (!document.getElementById('tab-' + t)) return;
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
       });
       if (tab === 'graph') setTimeout(renderGraph, 30);

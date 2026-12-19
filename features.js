@@ -89,7 +89,7 @@
     });
     markKnown();
     document.querySelectorAll('#tab-analysis [data-kwic-card], #tab-analysis [data-fq-card], [id^="splitOccBox-"] .space-y-1 > div').forEach(c => c.classList.toggle('known-sent', known.has(norm(c.querySelector('p')?.textContent || ''))));
-    if (state.activeTab === 'study') renderKnownCard();
+    if (state.activeTab === 'known') renderKnownCard();
     const short = k.length > 40 ? k.slice(0, 40) + '…' : k;
     showToast(on ? `✓ "${short}" bilinənlərə əlavə olundu` : `"${short}" bilinənlərdən çıxarıldı`);
   }, true);
@@ -301,11 +301,11 @@
   }
 
   function renderKnownCard() {
-    const host = document.getElementById('tab-study');
+    const host = document.getElementById('tab-known');
     if (!host) return;
     let card = document.getElementById('knownCard');
     if (!card) {
-      host.insertAdjacentHTML('afterbegin', `<div id="knownCard" class="bg-white border border-emerald-200 rounded-xl p-4 mb-4">
+      host.insertAdjacentHTML('afterbegin', `<div id="knownCard" class="bg-white border border-emerald-200 rounded-xl p-4 mb-4 max-w-3xl mx-auto">
         <div class="flex items-center justify-between gap-2 mb-3">
           <h3 class="text-sm font-bold text-emerald-900">✓ Bildiklərim</h3>
           <div class="flex gap-1">
@@ -390,21 +390,21 @@
   if (typeof origSwitch === 'function') {
     window.switchTab = switchTab = function (tab) {
       const r = origSwitch.apply(this, arguments);
-      if (tab === 'study') setTimeout(renderKnownCard, 40);
+      if (tab === 'known') setTimeout(renderKnownCard, 40);
       return r;
     };
   }
   // Yaşıl faiz qutusuna toxunanda "Bildiklərim" açılsın
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#knowPctBadge')) return;
-    switchTab('study');
-    setTimeout(() => document.getElementById('knownCard')?.scrollIntoView({ behavior: 'smooth' }), 120);
+    switchTab('known');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 
   // Yedəkdə (JSON) bilinən sözlər də olsun
   window.qdaKnownWords = {
     get: () => [...known],
-    merge: (arr) => { (arr || []).forEach(x => known.add(norm(x))); saveKnown(); markKnown(); if (state.activeTab === 'study') renderKnownCard(); }
+    merge: (arr) => { (arr || []).forEach(x => known.add(norm(x))); saveKnown(); markKnown(); if (state.activeTab === 'known') renderKnownCard(); }
   };
 
   // ===== 5) Yedək: JSON (Bildiklərim daxil) + həftəlik xatırlatma =====
@@ -460,5 +460,5 @@
 
   markKnown();
   if (state.activeTab === 'analysis') renderRepeated();
-  if (state.activeTab === 'study') renderKnownCard();
+  if (state.activeTab === 'known') renderKnownCard();
 })();
