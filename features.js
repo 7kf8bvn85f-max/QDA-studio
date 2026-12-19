@@ -13,6 +13,7 @@
   };
 
   document.head.insertAdjacentHTML('beforeend', `<style>
+    .known-sent{background:#ecfdf5!important;box-shadow:inset 3px 0 0 #10b981}
     .tap-sentence.known-sent{background:#ecfdf5;border-radius:8px;box-shadow:inset 3px 0 0 #10b981}
     .tap-word.known-word{color:#047857;text-decoration:underline dotted #10b981}
     .ml-chip{display:inline-flex;gap:3px;align-items:baseline;font-size:11px;padding:2px 6px;border-radius:6px;background:#fff;border:1px solid #e2e8f0}
@@ -76,6 +77,7 @@
     if (!btn) return;
     e.stopPropagation();
     const k = norm(btn.dataset.knownToggle);
+    if (!k || k === '-') return;
     if (known.has(k)) known.delete(k); else known.add(k);
     saveKnown();
     const on = known.has(k);
@@ -86,6 +88,7 @@
       b.classList.toggle('bg-white', !on); b.classList.toggle('text-emerald-700', !on); b.classList.toggle('border-emerald-300', !on);
     });
     markKnown();
+    document.querySelectorAll('#tab-analysis [data-kwic-card], #tab-analysis [data-fq-card], [id^="splitOccBox-"] .space-y-1 > div').forEach(c => c.classList.toggle('known-sent', known.has(norm(c.querySelector('p')?.textContent || ''))));
     if (state.activeTab === 'study') renderKnownCard();
     const short = k.length > 40 ? k.slice(0, 40) + '…' : k;
     showToast(on ? `✓ "${short}" bilinənlərə əlavə olundu` : `"${short}" bilinənlərdən çıxarıldı`);
@@ -217,6 +220,54 @@
       return r;
     };
   }
+
+  // ===== Analiz bölməsi: cümlə qutularında söz və cümlə üçün "Bilirəm" =====
+  function setKnownBtnState(b) {
+    const on = known.has(norm(b.dataset.knownToggle || ''));
+    b.textContent = on ? '✓ Bilirəm' : '+ Bilirəm';
+    b.classList.toggle('bg-emerald-600', on); b.classList.toggle('text-white', on); b.classList.toggle('border-emerald-600', on);
+    b.classList.toggle('bg-white', !on); b.classList.toggle('text-emerald-700', !on); b.classList.toggle('border-emerald-300', !on);
+  }
+  const SENT_CARDS = [
+    // [kart seçicisi, düymə qrupunu tapmaq üçün seçici]
+    ['#kwicSentences [data-kwic-card]', '[data-kwic-speak-idx]'],
+    ['#freqQuickList [data-fq-card]', '[data-fq-save]'],
+    ['[id^="splitOccBox-"] .space-y-1 > div', '[data-sp-occ-sp]']
+  ];
+  const WORD_ROWS = [
+    ['[data-kwic-word-save]', (b) => document.getElementById(`kwicWordOrig-${b.dataset.kwicWordSave}`)],
+    ['[data-fq-word-save]', (b) => document.getElementById(`fqWordOrig-${b.dataset.fqWordSave}`)]
+  ];
+  function decorateAnalysis() {
+    SENT_CARDS.forEach(([cardSel, grpSel]) => {
+      document.querySelectorAll(cardSel).forEach(card => {
+        const grp = card.querySelector(grpSel)?.parentElement;
+        if (!grp || grp.querySelector('[data-known-toggle]')) return;
+        const text = (card.querySelector('p')?.textContent || '').trim();
+        if (text) grp.insertAdjacentHTML('afterbegin', knownBtn(text, 'shrink-0'));
+        if (known.has(norm(text))) card.classList.add('known-sent');
+      });
+    });
+    WORD_ROWS.forEach(([sel, getEl]) => {
+      document.querySelectorAll('#tab-analysis ' + sel).forEach(b => {
+        const w = (getEl(b)?.textContent || '').trim();
+        let kb = b.parentElement.querySelector('[data-known-toggle]');
+        if (!kb) { b.insertAdjacentHTML('beforebegin', knownBtn(w || '-', 'shrink-0')); kb = b.parentElement.querySelector('[data-known-toggle]'); }
+        if (w && kb.dataset.knownToggle !== w) { kb.dataset.knownToggle = w; setKnownBtnState(kb); }
+      });
+    });
+    document.querySelectorAll('[id^="splitOccBox-"] [data-split-occ-close]').forEach(x => {
+      if (x.parentElement.querySelector('[data-known-toggle]')) return;
+      const m = (x.parentElement.textContent || '').match(/"([^"]+)"/);
+      if (m) x.insertAdjacentHTML('beforebegin', knownBtn(m[1], 'shrink-0'));
+    });
+  }
+  let decoTimer = null;
+  const decoObs = new MutationObserver(() => { clearTimeout(decoTimer); decoTimer = setTimeout(decorateAnalysis, 30); });
+  const anaTab = document.getElementById('tab-analysis');
+  if (anaTab) decoObs.observe(anaTab, { childList: true, subtree: true, characterData: true });
+  // Kartda sözə toxunanda söz sətri dolur — sonra yenilə
+  document.addEventListener('click', (e) => { if (e.target.closest('#tab-analysis .tap-word')) setTimeout(decorateAnalysis, 60); });
 
   // İfadələr (n-gram) siyahısına "Bilirəm"
   const origNgrams = window.renderNgrams;
