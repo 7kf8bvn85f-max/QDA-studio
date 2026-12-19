@@ -1,0 +1,1276 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="QDA Studio" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="theme-color" content="#4f46e5" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>QDA Studio — MAXQDA tipli Analiz və Əlaqələndirmə</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .code-highlight {
+      border-radius: 4px;
+      padding: 1px 3px;
+      cursor: pointer;
+      transition: filter 0.15s ease;
+    }
+    .code-highlight:hover {
+      filter: brightness(0.92);
+    }
+    .tap-sentence {
+      display: block;
+      border-radius: 8px;
+      padding: 5px 8px;
+      margin: 2px -6px;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+    .tap-sentence:hover {
+      background-color: #f1f5f9;
+    }
+    .tap-sentence.active-tap {
+      background-color: #eef2ff;
+    }
+    .tap-word {
+      cursor: pointer;
+      border-radius: 4px;
+      padding: 0 1px;
+      transition: background-color 0.12s ease, color 0.12s ease;
+    }
+    .tap-word:hover {
+      background-color: #e0e7ff;
+      color: #3730a3;
+    }
+    .tap-word.active-word {
+      background-color: #fde68a;
+      color: #78350f;
+      font-weight: 600;
+    }
+    .search-hit {
+      background-color: #fef08a;
+      border-radius: 3px;
+      padding: 0 2px;
+      font-weight: 600;
+    }
+    .drop-active {
+      border-color: #4f46e5 !important;
+      background-color: #eef2ff !important;
+    }
+    .scroll-thin::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .scroll-thin::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 999px;
+    }
+    .node-label {
+      pointer-events: none;
+      font-size: 11px;
+      font-weight: 600;
+      fill: #1e293b;
+      text-shadow: 0 1px 3px rgba(255,255,255,0.95);
+    }
+    .graph-dimmed {
+      opacity: 0.18;
+    }
+    html, body {
+      overflow-x: hidden;
+      -webkit-tap-highlight-color: rgba(79, 70, 229, 0.12);
+    }
+    .scroll-thin {
+      -webkit-overflow-scrolling: touch;
+    }
+    html {
+      height: -webkit-fill-available;
+      background-color: #f8fafc;
+    }
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      min-height: -webkit-fill-available;
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+    }
+    button, a, label, .tap-word, .tap-sentence {
+      touch-action: manipulation;
+    }
+    header {
+      padding-top: env(safe-area-inset-top);
+    }
+    #mobileBottomNav {
+      padding-bottom: max(env(safe-area-inset-bottom), 6px);
+    }
+    /* Full-screen reader mode for comfortable reading on iPhone 13 Pro */
+    body.reader-fullscreen header,
+    body.reader-fullscreen #mobileBottomNav {
+      display: none !important;
+    }
+    #docReaderCard.reader-fullscreen-card {
+      position: fixed !important;
+      inset: 0 !important;
+      z-index: 60 !important;
+      border-radius: 0 !important;
+      border: none !important;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      height: 100dvh !important;
+      max-height: 100dvh !important;
+    }
+    #docReaderCard.reader-fullscreen-card #docViewer {
+      max-height: none !important;
+      flex: 1 1 auto !important;
+    }
+    @media (max-width: 640px) {
+      input, select, textarea {
+        font-size: 16px !important;
+      }
+      #docViewer {
+        font-size: 15px;
+        line-height: 1.85;
+        max-height: none;
+      }
+      .tap-sentence {
+        padding: 7px 9px;
+      }
+      .tap-word {
+        padding: 1px 2px;
+      }
+      #graphContainer {
+        height: 360px;
+      }
+      .mobile-touch-btn {
+        min-height: 38px;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <i data-lucide="network" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base font-bold leading-tight text-slate-900">QDA Studio</h1>
+          <p class="text-[11px] text-slate-500">PDF kodlaşdırma, əlaqələndirmə və analiz</p>
+        </div>
+      </div>
+
+      <nav class="hidden lg:flex items-center gap-1 bg-slate-100 p-1 rounded-xl overflow-x-auto max-w-full" id="navTabs">
+        <button data-tab="workspace" type="button" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1 bg-white text-brand-700 shadow-sm">
+          <i data-lucide="file-text" class="w-3.5 h-3.5"></i> Sənədlər
+        </button>
+        <button data-tab="graph" type="button" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1 text-slate-600 hover:text-slate-900">
+          <i data-lucide="share-2" class="w-3.5 h-3.5"></i> Şəbəkə
+        </button>
+        <button data-tab="analysis" type="button" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1 text-slate-600 hover:text-slate-900">
+          <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i> Analiz
+        </button>
+        <button data-tab="study" type="button" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1 text-slate-600 hover:text-slate-900">
+          <i data-lucide="bookmark" class="w-3.5 h-3.5"></i> Dəftər
+        </button>
+        <button data-tab="compare" type="button" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1 text-slate-600 hover:text-slate-900">
+          <i data-lucide="columns-2" class="w-3.5 h-3.5"></i> Müqayisə
+        </button>
+      </nav>
+
+      <div class="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 lg:pb-0 lg:flex-wrap no-scrollbar">
+        <label for="fileInput" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition shadow-sm">
+          <i data-lucide="upload" class="w-3.5 h-3.5"></i> PDF / TXT
+        </label>
+        <input id="fileInput" type="file" accept=".pdf,.txt,.md" multiple class="hidden" />
+        <select id="analysisLangFilter" class="px-2 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-900 text-xs font-semibold focus:outline-none shrink-0" title="İkidilli kitablarda yalnız seçdiyiniz dili analiz et (digər dili qarışdırmasın)">
+          <option value="all">🌐 Bütün dillər</option>
+          <option value="de">🇩🇪 Yalnız Alman</option>
+          <option value="en">🇬🇧 Yalnız İngilis</option>
+          <option value="ru">🇷🇺 Yalnız Rus</option>
+          <option value="tr">🇹🇷 Yalnız Türk</option>
+          <option value="az">🇦🇿 Yalnız Azərb.</option>
+        </select>
+        <label class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 text-slate-700 text-xs font-semibold cursor-pointer select-none transition" title="Yalnız işarələsəniz avtomatik səsləndirir; bağlı olduqda yalnız 🔊 düyməsinə toxunduqda oxuyur">
+          <input id="autoSpeakToggle" type="checkbox" class="rounded text-indigo-600" />
+          <i data-lucide="volume-2" class="w-3.5 h-3.5 text-indigo-600"></i> Avto-səs
+        </label>
+        <button id="openNotifyModalBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition" title="Seçdiyiniz sözlərdən vaxtlı bildirişlər">
+          <i data-lucide="bell" class="w-3.5 h-3.5"></i> Bildiriş
+        </button>
+        <button id="openShareModalBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm" title="Shortcuts, Anki, mətn və ya cədvəl kimi paylaş">
+          <i data-lucide="share" class="w-3.5 h-3.5"></i> Paylaş
+        </button>
+        <button id="undoBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-400 text-xs font-semibold transition disabled:opacity-45" disabled title="Son əməliyyatı geri al (Ctrl+Z)">
+          <i data-lucide="undo-2" class="w-3.5 h-3.5"></i> Geri al
+        </button>
+        <button id="redoBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-400 text-xs font-semibold transition disabled:opacity-45" disabled title="Geri alınan əməliyyatı irəli / bərpa et (Ctrl+Y)">
+          <i data-lucide="redo-2" class="w-3.5 h-3.5"></i> İrəli
+        </button>
+        <button id="exportReportBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold transition" title="Çap oluna bilən HTML/PDF hesabatı endir">
+          <i data-lucide="file-output" class="w-3.5 h-3.5"></i> Hesabat
+        </button>
+        <button id="exportCsvBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition" title="Kodlanmış sitatları CSV kimi endir">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i> CSV
+        </button>
+        <button id="exportJsonBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition" title="Bütün layihəni JSON faylı kimi saxla">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i> JSON Saxla
+        </button>
+        <label for="importJsonInput" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition" title="JSON layihə faylını bərpa et">
+          <i data-lucide="folder-open" class="w-3.5 h-3.5"></i> Yüklə
+        </label>
+        <input id="importJsonInput" type="file" accept=".json" class="hidden" />
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-20 lg:bottom-4 right-3 left-3 sm:left-auto z-50 hidden bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg flex items-center justify-center sm:justify-start gap-2 transition-all"></div>
+
+  <!-- Global Floating Translate & Speak Bar (Analiz & Əlaqə Şəbəkəsi üçün) -->
+  <div id="globalFloatBar" class="hidden fixed bottom-20 lg:bottom-4 left-1/2 -translate-x-1/2 z-40 w-[95vw] max-w-xl bg-white border border-emerald-200 shadow-2xl rounded-2xl p-3 space-y-2">
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0 flex-1">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+          <i data-lucide="languages" class="w-3 h-3 text-emerald-600"></i> Seçilmiş mətn
+        </p>
+        <p id="globalFloatSource" class="text-xs text-slate-700 truncate font-medium mt-0.5"></p>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <select id="globalFloatLang" class="text-[10px] border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-600 focus:outline-none">
+          <option value="de|az">DE → AZ</option>
+          <option value="de|tr">DE → TR</option>
+          <option value="de|ru">DE → RU</option>
+          <option value="de|en">DE → EN</option>
+          <option value="en|az">EN → AZ</option>
+          <option value="en|tr">EN → TR</option>
+          <option value="ru|tr">RU → TR</option>
+          <option value="en|ru">EN → RU</option>
+          <option value="az|en">AZ → EN</option>
+        </select>
+        <button id="globalFloatSaveBtn" type="button" class="p-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white transition" title="Söz Dəftərinə əlavə et">
+          <i data-lucide="bookmark-plus" class="w-3.5 h-3.5"></i>
+        </button>
+        <button id="globalFloatSpeakBtn" type="button" class="p-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition" title="Səsləndir">
+          <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+        </button>
+        <button id="globalFloatYtBtn" type="button" class="p-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white transition" title="YouTube / YouGlish-də keçdiyi hissələri tap">
+          <i data-lucide="youtube" class="w-3.5 h-3.5"></i>
+        </button>
+        <button id="globalFloatShareBtn" type="button" class="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition" title="Paylaş">
+          <i data-lucide="share" class="w-3.5 h-3.5"></i>
+        </button>
+        <button id="globalFloatCopyBtn" type="button" class="p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition" title="Tərcüməni kopyala">
+          <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+        </button>
+        <button id="globalFloatCloseBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 transition" title="Bağla">
+          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+    <div id="globalFloatResult" class="text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-100 rounded-lg px-2.5 py-1.5">Tərcümə edilir...</div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-2.5 sm:px-4 py-3 pb-24 lg:pb-6">
+
+    <!-- Stats Strip -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+      <div class="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between">
+        <div>
+          <p class="text-[11px] font-medium text-slate-500">Sənədlər</p>
+          <p id="statDocs" class="text-lg font-bold text-slate-900">0</p>
+        </div>
+        <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+          <i data-lucide="files" class="w-4 h-4"></i>
+        </div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between">
+        <div>
+          <p class="text-[11px] font-medium text-slate-500">Kodlar</p>
+          <p id="statCodes" class="text-lg font-bold text-slate-900">0</p>
+        </div>
+        <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+          <i data-lucide="tags" class="w-4 h-4"></i>
+        </div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between">
+        <div>
+          <p class="text-[11px] font-medium text-slate-500">Kodlanmış sitat</p>
+          <p id="statSegments" class="text-lg font-bold text-slate-900">0</p>
+        </div>
+        <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+          <i data-lucide="highlighter" class="w-4 h-4"></i>
+        </div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between">
+        <div>
+          <p class="text-[11px] font-medium text-slate-500">Söz sayı</p>
+          <p id="statWords" class="text-lg font-bold text-slate-900">0</p>
+        </div>
+        <div class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+          <i data-lucide="align-left" class="w-4 h-4"></i>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 1: WORKSPACE -->
+    <section id="tab-workspace" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+      <!-- Left: Document List + Dropzone -->
+      <aside class="lg:col-span-3 flex flex-col gap-3">
+        <div id="dropZone" class="border-2 border-dashed border-slate-300 bg-white rounded-xl p-4 text-center transition cursor-pointer hover:border-brand-500">
+          <i data-lucide="file-up" class="w-6 h-6 mx-auto text-brand-500 mb-1.5"></i>
+          <p class="text-xs font-semibold text-slate-700">PDF və ya TXT faylı buraya atın</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">və ya seçmək üçün klikləyin</p>
+        </div>
+
+        <div class="bg-white border border-slate-200 rounded-xl flex flex-col overflow-hidden">
+          <div class="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-slate-800">Yüklənmiş Sənədlər</span>
+            <div class="flex items-center gap-2">
+              <button id="restoreSampleBtn" type="button" class="text-[11px] text-brand-600 hover:underline font-medium" title="Nümunə sənədləri geri yüklə">Nümunə</button>
+              <button id="clearAllBtn" type="button" class="text-[11px] text-slate-400 hover:text-rose-600 transition font-medium">Təmizlə</button>
+            </div>
+          </div>
+          <div id="docList" class="divide-y divide-slate-100 max-h-[380px] overflow-y-auto scroll-thin"></div>
+        </div>
+      </aside>
+
+      <!-- Center: Document Reader & Highlighter + Document Memo -->
+      <div id="docReaderCard" class="lg:col-span-6 bg-white border border-slate-200 rounded-xl flex flex-col overflow-hidden min-h-[540px]">
+        <div class="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+          <div class="min-w-0">
+            <h2 id="activeDocTitle" class="text-sm font-bold text-slate-900 truncate">Sənəd seçin</h2>
+            <p id="activeDocMeta" class="text-[11px] text-slate-500">Mətni seçin və sağ paneldən kod təyin edin</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <div class="relative">
+              <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+              <input id="docSearchInput" type="text" placeholder="Sənəddə axtar..." class="pl-8 pr-3 py-1 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 w-32 sm:w-40" />
+            </div>
+            <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-[11px] font-semibold cursor-pointer" title="Cümlənin üstünə bir dəfə vuraraq dərhal tərcümə et və kodla">
+              <input id="tapTranslateToggle" type="checkbox" checked class="rounded text-emerald-600" /> Tək toxunuş
+            </label>
+            <button id="shareActiveDocBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold transition" title="Bu sənədi bütünlükdə paylaş">
+              <i data-lucide="share" class="w-3 h-3"></i> Paylaş
+            </button>
+            <button id="deleteActiveDocBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold transition" title="Bu sənədi proqramdan tamamilə sil">
+              <i data-lucide="trash-2" class="w-3 h-3"></i> Sil
+            </button>
+            <button id="openOriginalFileBtn" type="button" class="hidden inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-semibold transition" title="Saxlanılmış orijinal PDF / faylı aç">
+              <i data-lucide="file-text" class="w-3 h-3"></i> Orijinal
+            </button>
+            <button id="toggleFullscreenReaderBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-brand-50 hover:border-brand-300 text-slate-700 text-[11px] font-semibold transition" title="Oxu sahəsini bütöv ekran boyu aç">
+              <i data-lucide="maximize-2" class="w-3 h-3 text-brand-600"></i> Tam ekran
+            </button>
+            <button id="toggleDocMemoBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-300 text-slate-700 text-xs font-semibold transition" title="Bu sənəd haqqında qeyd/memo">
+              <i data-lucide="sticky-note" class="w-3.5 h-3.5 text-amber-500"></i> Memo
+            </button>
+          </div>
+        </div>
+
+        <!-- Document Memo Panel -->
+        <div id="docMemoPanel" class="hidden px-4 py-2.5 bg-amber-50/70 border-b border-amber-200/70">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[11px] font-bold text-amber-800 flex items-center gap-1">
+              <i data-lucide="sticky-note" class="w-3 h-3"></i> Sənəd üzrə analitik qeyd (Memo)
+            </span>
+            <span id="docMemoStatus" class="text-[10px] text-amber-600">Avtomatik saxlanılır</span>
+          </div>
+          <textarea id="docMemoTextarea" rows="2" placeholder="Bu sənəd haqqında əsas müşahidələrinizi, ziddiyyətləri və ya suallarınızı yazın..." class="w-full text-xs p-2 rounded-lg border border-amber-200 bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 resize-y"></textarea>
+        </div>
+
+        <!-- Selection Quick-Code & Translation Bar -->
+        <div id="selectionBar" class="hidden px-4 py-2.5 bg-brand-50 border-b border-brand-100 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] font-semibold text-brand-700">Seçilmiş mətnə kod vur:</span>
+              <div id="quickCodeBtns" class="flex flex-wrap gap-1"></div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <label class="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 cursor-pointer" title="Seçən kimi dərhal tərcümə et">
+                <input id="autoTranslateToggle" type="checkbox" checked class="rounded text-emerald-600" /> Avto
+              </label>
+              <select id="translateLangPair" class="text-[11px] border border-brand-200 rounded-md px-1.5 py-0.5 bg-white text-slate-700 focus:outline-none">
+                <option value="de|az">DE → AZ</option>
+                <option value="de|tr">DE → TR</option>
+                <option value="de|ru">DE → RU</option>
+                <option value="de|en">DE → EN</option>
+                <option value="en|az">EN → AZ</option>
+                <option value="en|tr">EN → TR</option>
+                <option value="ru|tr">RU → TR</option>
+                <option value="en|ru">EN → RU</option>
+                <option value="az|en">AZ → EN</option>
+              </select>
+              <button id="speakSelectionBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold shadow-sm transition" title="Seçilmiş mətni səsləndir">
+                <i data-lucide="volume-2" class="w-3 h-3"></i>
+              </button>
+              <button id="ytSelectionBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold shadow-sm transition" title="YouTube / YouGlish-də bu sözün keçdiyi video hissələrini tap">
+                <i data-lucide="youtube" class="w-3 h-3"></i>
+              </button>
+              <button id="shareSelectionBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-semibold shadow-sm transition" title="Seçilmiş mətni paylaş">
+                <i data-lucide="share" class="w-3 h-3"></i>
+              </button>
+              <button id="translateSelectionBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shadow-sm transition">
+                <i data-lucide="languages" class="w-3 h-3"></i> Tərcümə et
+              </button>
+            </div>
+          </div>
+          <div id="inlineTranslateBox" class="hidden px-3 py-1.5 rounded-lg bg-white border border-emerald-200 flex items-center justify-between gap-2">
+            <div class="min-w-0 flex-1 text-xs">
+              <span class="font-semibold text-emerald-700 mr-1">Tərcümə:</span>
+              <span id="inlineTranslateText" class="text-slate-900 font-medium"></span>
+            </div>
+            <button id="copyInlineTranslateBtn" type="button" class="text-[10px] font-semibold text-slate-500 hover:text-slate-800 px-1.5 py-0.5 rounded border border-slate-200 shrink-0">Kopyala</button>
+          </div>
+        </div>
+
+        <div id="docViewer" class="p-4 text-sm leading-relaxed text-slate-700 overflow-y-auto scroll-thin flex-1 max-h-[560px] space-y-4"></div>
+      </div>
+
+      <!-- Right: Code System, Auto-Code & Segments -->
+      <aside class="lg:col-span-3 flex flex-col gap-3">
+        <!-- Add Code -->
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-bold text-slate-800">Kod Sistemi (Temalar)</h3>
+            <span class="text-[10px] text-slate-400">Kodlamaq üçün seç + vur</span>
+          </div>
+          <form id="addCodeForm" class="space-y-1.5 mb-2.5">
+            <div class="flex gap-1.5">
+              <input id="newCodeColor" type="color" value="#6366f1" class="w-8 h-8 rounded-lg border border-slate-200 cursor-pointer p-0.5 bg-white shrink-0" title="Rəng seç" />
+              <input id="newCodeName" type="text" placeholder="Yeni kod adı..." class="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500" />
+              <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0" title="Kod əlavə et">+</button>
+            </div>
+            <select id="newCodeParent" class="w-full text-[11px] border border-slate-200 rounded-lg px-2 py-1 bg-slate-50 text-slate-600 focus:outline-none" title="Alt-kod kimi bir ana kod seçin (istəyə bağlı)">
+              <option value="">Ana kod (üst səviyyə)</option>
+            </select>
+          </form>
+          <div id="codeList" class="space-y-1.5 max-h-[190px] overflow-y-auto scroll-thin"></div>
+        </div>
+
+        <!-- Auto-Code Card -->
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+          <div class="flex items-center justify-between gap-1.5 mb-2">
+            <div class="flex items-center gap-1.5">
+              <i data-lucide="wand-2" class="w-3.5 h-3.5 text-brand-600"></i>
+              <h3 class="text-xs font-bold text-slate-800">Avto-Kod (Açar sözlə)</h3>
+            </div>
+            <button id="quickAutoTopicBtn" type="button" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition" title="Mətni avtomatik mövzulara böl">
+              ✨ Mövzulara böl
+            </button>
+          </div>
+          <form id="autoCodeForm" class="space-y-2">
+            <input id="autoCodeKeyword" type="text" placeholder="Məs: vaxt, karyera, alman..." class="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500" />
+            <div class="grid grid-cols-2 gap-1.5">
+              <select id="autoCodeTarget" class="text-[11px] border border-slate-200 rounded-lg px-1.5 py-1.5 bg-white text-slate-700 focus:outline-none"></select>
+              <select id="autoCodeScope" class="text-[11px] border border-slate-200 rounded-lg px-1.5 py-1.5 bg-white text-slate-700 focus:outline-none">
+                <option value="all">Bütün sənədlər</option>
+                <option value="active">Aktiv sənəd</option>
+              </select>
+            </div>
+            <button type="submit" class="w-full py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition flex items-center justify-center gap-1.5">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Avtomatik kodla
+            </button>
+          </form>
+        </div>
+
+        <!-- Coded Segments -->
+        <div class="bg-white border border-slate-200 rounded-xl flex flex-col overflow-hidden flex-1">
+          <div class="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between gap-1.5">
+            <span class="text-xs font-bold text-slate-800 truncate">Kodlanmış Sitatlar</span>
+            <div class="flex items-center gap-1 shrink-0">
+              <button id="shareSegmentsBtn" type="button" class="p-1 rounded-md border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition" title="Bütün kodlanmış sitatları paylaş">
+                <i data-lucide="share" class="w-3 h-3"></i>
+              </button>
+              <select id="segmentFilter" class="text-[11px] border border-slate-200 rounded-md px-1.5 py-0.5 bg-white text-slate-600 focus:outline-none max-w-[110px]">
+                <option value="all">Hamısı</option>
+              </select>
+            </div>
+          </div>
+          <div id="segmentList" class="p-2.5 space-y-2 max-h-[300px] overflow-y-auto scroll-thin"></div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- TAB 2: RELATION GRAPH -->
+    <section id="tab-graph" class="hidden space-y-4">
+      <div class="bg-white border border-slate-200 rounded-xl p-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">Əlaqə Şəbəkəsi (MAXQDA Code Map)</h2>
+            <p class="text-xs text-slate-500">Hər düyünü sürüşdürə və ya üstünə klikləyərək yalnız onun əlaqələrini vurğulaya bilərsiniz.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5 text-[11px] font-medium text-slate-600">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-slate-900 inline-block"></span> Sənəd</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-brand-500 inline-block"></span> Kod / Tema</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span> Açar söz</span>
+            <select id="graphMode" class="border border-slate-200 rounded-lg px-2 py-1 text-xs bg-white focus:outline-none">
+              <option value="codes">Sənəd ↔ Kod əlaqələri</option>
+              <option value="cooccurrence">Kod ↔ Kod birlikdə işlənmə</option>
+              <option value="wordnet">Söz ↔ Söz əlaqə sxemi</option>
+              <option value="keywords">Ortaq açar sözlər</option>
+            </select>
+            <button id="resetGraphFocusBtn" type="button" class="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600">Sıfırla</button>
+          </div>
+        </div>
+        <div id="graphContainer" class="relative w-full h-[460px] bg-slate-50 rounded-xl border border-slate-200 overflow-hidden">
+          <svg id="graphSvg" class="w-full h-full"></svg>
+        </div>
+      </div>
+
+      <!-- Word Relations Table (MAXQDA style) -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 overflow-hidden">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">Söz Əlaqələri, Tezlik və İfadələr Cədvəli</h3>
+            <p class="text-xs text-slate-500">Hər sözün tezliyi, eyni cümlədə sıx işləndiyi əlaqəli sözlər və ifadələri. İstənilən sözə klikləyərək sxemdə və ya kontekstdə (KWIC) keçid edin.</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input id="wordNetSearch" type="text" placeholder="Söz filtr..." class="px-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 w-32 sm:w-40" />
+            <button id="exportWordNetCsvBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> CSV
+            </button>
+          </div>
+        </div>
+        <div class="overflow-x-auto max-h-[380px] overflow-y-auto scroll-thin border border-slate-100 rounded-lg">
+          <table id="wordNetTable" class="w-full text-xs text-left border-collapse"></table>
+        </div>
+      </div>
+
+      <!-- Cross-document links summary -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4">
+        <h3 class="text-xs font-bold text-slate-800 mb-2">Ortaq Mövzu Bağlantıları</h3>
+        <div id="sharedLinksList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ANALYSIS & MATRIX -->
+    <section id="tab-analysis" class="hidden space-y-4">
+      <!-- Automatic Topic Analysis (Auto-Clustering) -->
+      <div class="bg-white border border-indigo-200 rounded-xl p-4 space-y-3 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <i data-lucide="sparkles" class="w-4 h-4 text-brand-600"></i> Avtomatik Mövzu Analizi (Mətni mövzulara böl)
+            </h2>
+            <p class="text-xs text-slate-500">Söz və cümlələri oxşar mövzulara (məs: yemək, təhsil, iş, texnologiya və ya açar söz qruplarına) avtomatik ayırır.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <select id="autoTopicScope" class="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none">
+              <option value="all">Bütün sənədlər</option>
+              <option value="active">Yalnız aktiv sənəd</option>
+            </select>
+            <button id="runAutoTopicBtn" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition shadow-sm">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Mövzulara böl
+            </button>
+            <button id="applyAllTopicsAsCodesBtn" type="button" class="hidden inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+              Hamısını koda çevir
+            </button>
+            <button id="shareAutoTopicsBtn" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+              <i data-lucide="share" class="w-3.5 h-3.5"></i> Paylaş
+            </button>
+          </div>
+        </div>
+        <div id="autoTopicResults" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <p class="text-xs text-slate-400 md:col-span-2 py-2">Nəticəni görmək üçün <b>Mövzulara böl</b> düyməsinə klikləyin.</p>
+        </div>
+      </div>
+
+      <!-- Two-Category Frequency Study Split: Most vs Least Repeated Words & Sentences -->
+      <div class="bg-white border border-emerald-200 rounded-xl p-4 space-y-3 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <i data-lucide="split" class="w-4 h-4 text-emerald-600"></i> Dərs Kateqoriyaları: Ən Çox vs Ən Az Təkrarlananlar
+            </h2>
+            <p class="text-xs text-slate-500">Mətni avtomatik iki öyrənmə kateqoriyasına bölür: tez-tez işlənən və nadir işlənən sözlər/cümlələr.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <select id="splitThreshold" class="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none">
+              <option value="2">≥ 2 Çox / 1 Az</option>
+              <option value="5">&gt; 5 Çox / ≤ 5 Az</option>
+              <option value="auto">Avto (median)</option>
+            </select>
+            <button id="splitShareAllBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+              <i data-lucide="share" class="w-3.5 h-3.5"></i> Paylaş
+            </button>
+            <button id="splitRestoreHiddenBtn" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition">
+              Gizlədilənləri göstər (<span id="splitHiddenCount">0</span>)
+            </button>
+          </div>
+        </div>
+
+        <!-- Two Big Category Switcher Buttons -->
+        <div class="grid grid-cols-2 gap-2">
+          <button id="splitTabHigh" type="button" class="py-2.5 px-3 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-900 text-xs font-bold transition flex items-center justify-center gap-1.5">
+            <span>🔥 Ən çox təkrarlanan</span>
+            <span id="splitHighCount" class="px-1.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px]">0</span>
+          </button>
+          <button id="splitTabLow" type="button" class="py-2.5 px-3 rounded-xl border-2 border-slate-200 bg-white text-slate-600 text-xs font-bold transition flex items-center justify-center gap-1.5 hover:border-emerald-300">
+            <span>🌱 Ən az təkrarlanan</span>
+            <span id="splitLowCount" class="px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px]">0</span>
+          </button>
+        </div>
+
+        <!-- Sub-filter: Words / Sentences / All -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" data-split-kind="all" class="split-kind-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 text-white">Hamısı</button>
+          <button type="button" data-split-kind="word" class="split-kind-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">Yalnız sözlər</button>
+          <button type="button" data-split-kind="sentence" class="split-kind-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200">Yalnız cümlələr</button>
+        </div>
+
+        <!-- Custom Excluded Words / Numbers Filter -->
+        <div class="rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] font-bold text-amber-900">Çıxarılan sözlər və rəqəmlər (hesablamadan çıxar)</span>
+            <div class="flex items-center gap-2">
+              <label class="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-900 cursor-pointer">
+                <input id="splitExcludeDigitsToggle" type="checkbox" class="rounded text-amber-600" /> Rəqəmləri çıxar
+              </label>
+              <button id="splitExcludeClearBtn" type="button" class="text-[10px] font-semibold text-rose-700 hover:underline hidden">Hamısını sil</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input id="splitExcludeInput" type="text" placeholder="Bildiyiniz söz və ya rəqəm yazın (vergüllə: der, die, 2024)" class="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-amber-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-400" />
+            <button id="splitExcludeAddBtn" type="button" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0">Çıxar</button>
+          </div>
+          <div id="splitExcludeChips" class="flex flex-wrap gap-1 empty:hidden"></div>
+        </div>
+
+        <div id="splitStudyList" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto scroll-thin pr-0.5"></div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- Keyword Frequency Chart -->
+        <div class="bg-white border border-slate-200 rounded-xl p-4">
+          <h2 class="text-sm font-bold text-slate-900 mb-1">Ən Çox İşlənən Sözlər</h2>
+          <p class="text-xs text-slate-500 mb-3">Bütün yüklənmiş PDF və mətnlərdə bağlayıcı sözlər çıxıldıqdan sonra tezlik</p>
+          <div class="relative h-72">
+            <canvas id="freqChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Code Distribution Chart -->
+        <div class="bg-white border border-slate-200 rounded-xl p-4">
+          <h2 class="text-sm font-bold text-slate-900 mb-1">Kodların Paylanması</h2>
+          <p class="text-xs text-slate-500 mb-3">Hər kod/tema üzrə işarələnmiş sitatların sayı</p>
+          <div class="relative h-72">
+            <canvas id="codeChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Code Matrix Browser -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 overflow-hidden">
+        <h2 class="text-sm font-bold text-slate-900 mb-1">Kod × Sənəd Matrisi (MAXQDA üslubu)</h2>
+        <p class="text-xs text-slate-500 mb-3">Hər sənəddə hansı temanın neçə dəfə kodlandığını müqayisə edin. Xananın üstünə kliklədikdə həmin sitatlara keçid edilir.</p>
+        <div class="overflow-x-auto">
+          <table id="matrixTable" class="w-full text-xs text-left border-collapse"></table>
+        </div>
+      </div>
+
+      <!-- Code Co-occurrence Matrix -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 overflow-hidden">
+        <h2 class="text-sm font-bold text-slate-900 mb-1">Kod × Kod Birgə İşlənmə Matrisi</h2>
+        <p class="text-xs text-slate-500 mb-3">Hansı iki kodun eyni sənədlərdə birlikdə işləndiyini göstərir (ortaq sənəd sayı)</p>
+        <div class="overflow-x-auto">
+          <table id="cooccurTable" class="w-full text-xs text-left border-collapse"></table>
+        </div>
+      </div>
+
+      <!-- Full Word Frequency & Percentage Table -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 overflow-hidden">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">Bütün Sözlərin Tezliyi və Faizi (%)</h2>
+            <p id="wordFreqSummary" class="text-xs text-slate-500">Hər sözün neçə dəfə işləndiyini və ümumi mətndəki faiz payını görün</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <select id="freqScope" class="text-xs border border-slate-200 rounded-lg px-2 py-1 bg-white text-slate-700 focus:outline-none">
+              <option value="all">Bütün sənədlər</option>
+              <option value="active">Yalnız aktiv sənəd</option>
+            </select>
+            <select id="freqCountFilter" class="text-xs border border-amber-200 rounded-lg px-2 py-1 bg-amber-50 text-amber-900 font-semibold focus:outline-none" title="Tezlik sayına görə filtr (sözlər və ifadələr)">
+              <option value="all">Bütün tezliklər</option>
+              <option value="lte5">5 və daha az (≤ 5)</option>
+              <option value="lt5">5-dən az (&lt; 5)</option>
+              <option value="eq1">Yalnız 1 dəfə (= 1)</option>
+              <option value="gt5">5-dən çox (&gt; 5)</option>
+            </select>
+            <input id="freqSearch" type="text" placeholder="Söz axtar..." class="px-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 w-32 sm:w-40" />
+            <label class="inline-flex items-center gap-1 text-[11px] text-slate-600 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+              <input id="freqIncludeStopwords" type="checkbox" class="rounded text-brand-600" /> Bağlayıcılar daxil
+            </label>
+            <button id="shareWordFreqBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition" title="Söz tezliyi siyahısını paylaş">
+              <i data-lucide="share" class="w-3.5 h-3.5"></i> Paylaş
+            </button>
+            <button id="exportWordFreqBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> CSV
+            </button>
+          </div>
+        </div>
+        <div class="overflow-x-auto max-h-[340px] overflow-y-auto scroll-thin border border-slate-100 rounded-lg">
+          <table id="wordFreqTable" class="w-full text-xs text-left border-collapse"></table>
+        </div>
+        <div id="freqMoreRow" class="hidden mt-2 text-center"></div>
+        <div id="freqQuickSentencesBox" class="hidden mt-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span id="freqQuickWordTitle" class="text-xs font-bold text-slate-900 truncate"></span>
+              <span id="freqQuickCountBadge" class="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold shrink-0"></span>
+              <span id="freqQuickWordTrans" class="hidden inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-semibold"></span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button type="button" id="freqQuickSaveBtn" class="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-600 hover:bg-amber-50" title="Bu sözü Söz Dəftərinə əlavə et">★ Dəftər</button>
+              <button type="button" id="freqQuickSpeakBtn" class="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100">🔊 Səs</button>
+              <button type="button" id="freqQuickCopyAllBtn" class="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100" title="Bütün cümlələri kopyala">Kopyala</button>
+              <button type="button" id="freqQuickShareAllBtn" class="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white" title="Bu söz keçən bütün cümlələri paylaş">Hamısını paylaş</button>
+              <button type="button" id="freqQuickExportBtn" class="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white" title="Bütün cümlələri fayl (.txt) kimi göndər/endir">Fayl (.txt)</button>
+              <button type="button" id="freqQuickCloseBtn" class="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100">Bağla</button>
+            </div>
+          </div>
+          <div id="freqQuickList" class="space-y-1.5 max-h-[280px] overflow-y-auto scroll-thin"></div>
+        </div>
+      </div>
+
+      <!-- Frequent Phrases & KWIC Context Viewer -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Sıx İşlənən İfadələr</h2>
+              <p class="text-[11px] text-slate-500">Üstünə klikləyin — keçdiyi cümlələr sağda açılacaq</p>
+            </div>
+            <select id="ngramSize" class="text-xs border border-slate-200 rounded-lg px-2 py-1 bg-white text-slate-700 focus:outline-none">
+              <option value="2">2 sözlü</option>
+              <option value="3">3 sözlü</option>
+            </select>
+          </div>
+          <div id="ngramList" class="space-y-1.5 max-h-[340px] overflow-y-auto scroll-thin flex-1"></div>
+        </div>
+
+        <div id="kwicPanel" class="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Sözün Konteksti və Cümlələri (KWIC)</h2>
+              <p id="kwicSubtitle" class="text-[11px] text-slate-500">Yuxarıdakı cədvəldən bir sözə və ya ifadəyə klikləyin</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <input id="kwicInput" type="hidden" value="" />
+              <button id="kwicRunBtn" type="button" class="hidden" aria-hidden="true"></button>
+              <span id="kwicActiveWordBadge" class="hidden"></span>
+              <select id="kwicLangPair" class="text-[11px] border border-slate-200 rounded-lg px-1.5 py-1 bg-white text-slate-700 focus:outline-none">
+                <option value="de|az">DE → AZ</option>
+                <option value="de|tr">DE → TR</option>
+                <option value="de|ru">DE → RU</option>
+                <option value="de|en">DE → EN</option>
+                <option value="en|az">EN → AZ</option>
+                <option value="en|tr">EN → TR</option>
+                <option value="ru|tr">RU → TR</option>
+                <option value="en|ru">EN → RU</option>
+                <option value="az|en">AZ → EN</option>
+              </select>
+              <button id="kwicSpeakBtn" type="button" class="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition inline-flex items-center gap-1" title="Bu sözü səsləndir"><i data-lucide="volume-2" class="w-3.5 h-3.5"></i></button>
+              <button id="kwicYtBtn" type="button" class="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition inline-flex items-center gap-1" title="YouTube / YouGlish-də bu sözün keçdiyi videoları tap"><i data-lucide="youtube" class="w-3.5 h-3.5"></i></button>
+              <button id="kwicTranslateBtn" type="button" class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition inline-flex items-center gap-1" title="Bu sözü tərcümə et"><i data-lucide="languages" class="w-3.5 h-3.5"></i></button>
+              <button id="kwicTranslateAllBtn" type="button" class="px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold transition" title="Aşağıdakı cümlələrin hamısını tərcümə et">Cümlələri çevir</button>
+              <button id="kwicShareAllBtn" type="button" class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition inline-flex items-center gap-1" title="Tapılan bütün cümlələri paylaş"><i data-lucide="share" class="w-3 h-3"></i> Paylaş</button>
+            </div>
+          </div>
+          <div id="kwicCollocates" class="hidden mb-2.5 p-2.5 rounded-lg bg-indigo-50/70 border border-indigo-100">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-indigo-700 mb-1.5">Ən sıx birlikdə işləndiyi sözlər</p>
+            <div id="kwicCollocatesList" class="flex flex-wrap gap-1.5"></div>
+          </div>
+          <div id="kwicSentences" class="space-y-2 max-h-[290px] overflow-y-auto scroll-thin flex-1"></div>
+        </div>
+      </div>
+
+      <!-- Document Similarity Matrix -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 overflow-hidden">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">Sənəd → Sənəd Oxşarlıq Faizi (%)</h2>
+            <p class="text-xs text-slate-500">Ortaq kodlar (60%) və ortaq açar sözlər (40%) əsasında hesablanan bənzərlik cədvəli</p>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table id="similarityTable" class="w-full text-xs text-left border-collapse"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: VOCABULARY NOTEBOOK & FLASHCARDS -->
+    <section id="tab-study" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Personal Vocabulary Notebook -->
+      <div class="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 flex flex-col space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <i data-lucide="bookmark" class="w-4 h-4 text-amber-500"></i> Şəxsi Söz Dəftəri (<span id="vocabCount">0</span>)
+            </h2>
+            <p class="text-[11px] text-slate-500">Ulduz (★) vurduğunuz sözlər tərcüməsi, tezliyi və nümunə cümləsi ilə burada saxlanılır.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="shareVocabBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition">
+              <i data-lucide="share" class="w-3 h-3"></i> Paylaş
+            </button>
+            <button id="exportVocabTxtBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold transition" title="Bütün dəftəri .txt faylı kimi paylaş / endir">
+              <i data-lucide="download" class="w-3 h-3"></i> Fayl (.txt)
+            </button>
+            <button id="clearVocabBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold transition">
+              <i data-lucide="trash-2" class="w-3 h-3"></i> Hamısını sil
+            </button>
+          </div>
+        </div>
+
+        <form id="addVocabForm" class="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+          <input id="newVocabWord" type="text" placeholder="Söz və ya ifadə..." class="sm:col-span-5 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500" />
+          <input id="newVocabTrans" type="text" placeholder="Tərcümə (istəyə bağlı)..." class="sm:col-span-5 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500" />
+          <button type="submit" class="sm:col-span-2 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">+ Əlavə et</button>
+        </form>
+
+        <input id="vocabSearchInput" type="text" placeholder="Dəftərdə axtar..." class="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500" />
+
+        <div id="vocabList" class="space-y-2 max-h-[420px] overflow-y-auto scroll-thin flex-1"></div>
+      </div>
+
+      <!-- Flashcard Study Mode -->
+      <div class="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 flex flex-col space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <i data-lucide="layers" class="w-4 h-4 text-brand-600"></i> Flashcard Təkrar Rejimi
+            </h2>
+            <p id="flashProgress" class="text-[11px] text-slate-500">Kartı çevirmək üçün üstünə klikləyin</p>
+          </div>
+          <select id="flashSource" class="text-[11px] border border-slate-200 rounded-lg px-2 py-1 bg-white text-slate-700 focus:outline-none">
+            <option value="vocab">Şəxsi Söz Dəftəri</option>
+            <option value="lte5">5 və daha az (≤ 5) sözlər</option>
+            <option value="segments">Kodlanmış sitatlar</option>
+            <option value="wordFreq">Ən sıx sözlər</option>
+          </select>
+        </div>
+
+        <div id="flashCard" class="cursor-pointer select-none min-h-[220px] rounded-2xl border-2 border-indigo-100 bg-gradient-to-br from-indigo-50/70 via-white to-emerald-50/50 p-5 flex flex-col items-center justify-center text-center shadow-sm hover:border-brand-300 transition">
+          <span id="flashSideBadge" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-500 mb-3">Ön tərəf</span>
+          <p id="flashMainText" class="text-lg font-bold text-slate-900 break-words leading-snug">Dəstə boşdur</p>
+          <p id="flashSubText" class="text-xs text-slate-500 mt-2 max-w-sm leading-relaxed"></p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button id="flashAgainBtn" type="button" class="py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold transition">↺ Yenidən göstər</button>
+          <button id="flashKnownBtn" type="button" class="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">✓ Bildim</button>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+          <div class="flex items-center gap-1.5">
+            <button id="flashSpeakBtn" type="button" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-semibold">🔊 Səs</button>
+            <button id="flashShareBtn" type="button" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-semibold" title="Hazırkı kartı paylaş">Bu kart</button>
+            <button id="flashShareAllBtn" type="button" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold" title="Bütün fleşkartları birlikdə paylaş">Hamısını paylaş</button>
+            <button id="flashExportTxtBtn" type="button" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-semibold" title="Bütün fleşkartları .txt faylı kimi paylaş / endir">Fayl (.txt)</button>
+            <button id="flashDeleteBtn" type="button" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold">Sil</button>
+          </div>
+          <button id="flashResetBtn" type="button" class="text-[11px] font-semibold text-slate-500 hover:text-slate-800">Yenidən başlat</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: SIDE-BY-SIDE COMPARE -->
+    <section id="tab-compare" class="hidden space-y-4">
+      <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <i data-lucide="columns-2" class="w-4 h-4 text-brand-600"></i> Sənədlərin Yan-yana Müqayisəsi
+            </h2>
+            <p class="text-xs text-slate-500">İki sənədi qarşılaşdırın, ortaq və fərqli kodları, oxşarlıq faizini görün.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="compareSimBadge" class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">Oxşarlıq: 0%</span>
+            <button id="shareCompareBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+              <i data-lucide="share" class="w-3.5 h-3.5"></i> Paylaş
+            </button>
+          </div>
+        </div>
+
+        <div id="compareCodesSummary" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs flex flex-wrap gap-2"></div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="border border-slate-200 rounded-xl overflow-hidden flex flex-col">
+            <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+              <select id="compareDocA" class="flex-1 min-w-0 text-xs font-semibold border border-slate-200 rounded-lg px-2 py-1 bg-white text-slate-800 focus:outline-none"></select>
+              <button id="compareShareABtn" type="button" class="text-[10px] font-semibold px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 shrink-0">Paylaş</button>
+              <button id="compareDeleteABtn" type="button" class="text-[10px] font-semibold px-2 py-1 rounded bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 shrink-0">Sil</button>
+            </div>
+            <div id="compareMetaA" class="px-3 py-1.5 text-[11px] text-slate-500 border-b border-slate-100"></div>
+            <div id="compareViewA" class="p-3 text-xs leading-relaxed text-slate-800 max-h-[420px] overflow-y-auto scroll-thin space-y-2"></div>
+          </div>
+
+          <div class="border border-slate-200 rounded-xl overflow-hidden flex flex-col">
+            <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+              <select id="compareDocB" class="flex-1 min-w-0 text-xs font-semibold border border-slate-200 rounded-lg px-2 py-1 bg-white text-slate-800 focus:outline-none"></select>
+              <button id="compareShareBBtn" type="button" class="text-[10px] font-semibold px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 shrink-0">Paylaş</button>
+              <button id="compareDeleteBBtn" type="button" class="text-[10px] font-semibold px-2 py-1 rounded bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 shrink-0">Sil</button>
+            </div>
+            <div id="compareMetaB" class="px-3 py-1.5 text-[11px] text-slate-500 border-b border-slate-100"></div>
+            <div id="compareViewB" class="p-3 text-xs leading-relaxed text-slate-800 max-h-[420px] overflow-y-auto scroll-thin space-y-2"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- iOS / Mobile Fixed Bottom Tab Bar -->
+  <nav id="mobileBottomNav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 px-1 pt-1.5 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]">
+    <button data-tab="workspace" type="button" class="tab-btn-mobile flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-semibold text-brand-700 bg-brand-50/70 transition">
+      <i data-lucide="file-text" class="w-5 h-5"></i>
+      <span>Sənədlər</span>
+    </button>
+    <button data-tab="graph" type="button" class="tab-btn-mobile flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-semibold text-slate-500 transition">
+      <i data-lucide="share-2" class="w-5 h-5"></i>
+      <span>Şəbəkə</span>
+    </button>
+    <button data-tab="analysis" type="button" class="tab-btn-mobile flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-semibold text-slate-500 transition">
+      <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+      <span>Analiz</span>
+    </button>
+    <button data-tab="study" type="button" class="tab-btn-mobile flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-semibold text-slate-500 transition">
+      <i data-lucide="bookmark" class="w-5 h-5"></i>
+      <span>Dəftər</span>
+    </button>
+    <button data-tab="compare" type="button" class="tab-btn-mobile flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-semibold text-slate-500 transition">
+      <i data-lucide="columns-2" class="w-5 h-5"></i>
+      <span>Müqayisə</span>
+    </button>
+  </nav>
+
+  <!-- Loading Overlay -->
+  <div id="loadingOverlay" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center">
+    <div class="bg-white rounded-2xl px-6 py-4 shadow-xl flex items-center gap-3">
+      <div class="w-5 h-5 border-2 border-brand-600 border-t-transparent rounded-full animate-spin"></div>
+      <span id="loadingText" class="text-xs font-semibold text-slate-800">PDF oxunur...</span>
+    </div>
+  </div>
+
+  <!-- Segment Memo Modal -->
+  <div id="memoModal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+          <i data-lucide="message-square-text" class="w-4 h-4 text-amber-500"></i> Sitat üzrə Memo / Şərh
+        </h3>
+        <button id="closeMemoModal" type="button" class="text-slate-400 hover:text-slate-700 p-1 rounded">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <p id="memoModalQuote" class="text-xs italic text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-100 line-clamp-3"></p>
+      <textarea id="memoModalText" rows="4" placeholder="Analitik qeydinizi, şərhlərinizi və ya suallarınızı yazın..." class="w-full text-xs p-2.5 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+      <div class="flex justify-end gap-2">
+        <button id="cancelMemoModal" type="button" class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Ləğv et</button>
+        <button id="saveMemoModal" type="button" class="px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold">Saxla</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Code Modal -->
+  <div id="editCodeModal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+          <i data-lucide="pencil" class="w-4 h-4 text-brand-600"></i> Kodu redaktə et
+        </h3>
+        <button id="closeEditCodeModal" type="button" class="text-slate-400 hover:text-slate-700 p-1 rounded">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="flex items-center gap-2">
+        <input id="editCodeColorInput" type="color" class="w-10 h-9 rounded-lg border border-slate-200 cursor-pointer p-0.5 bg-white shrink-0" />
+        <input id="editCodeNameInput" type="text" placeholder="Kodun yeni adı..." class="flex-1 px-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500" />
+      </div>
+      <div>
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Üst (Ana) kod</label>
+        <select id="editCodeParentInput" class="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none">
+          <option value="">Ana kod (üst səviyyə)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Kod təsviri (Memo)</label>
+        <textarea id="editCodeDescInput" rows="2" placeholder="Bu kodun istifadə qaydası və ya qeydlər..." class="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button id="cancelEditCodeModal" type="button" class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Ləğv et</button>
+        <button id="saveEditCodeModal" type="button" class="px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold">Yadda saxla</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Translation Modal -->
+  <div id="translateModal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+          <i data-lucide="languages" class="w-4 h-4 text-emerald-600"></i> Avtomatik Tərcümə
+        </h3>
+        <button id="closeTranslateModal" type="button" class="text-slate-400 hover:text-slate-700 p-1 rounded">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Orijinal mətn</p>
+          <button id="speakTranslateBtn" type="button" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-semibold border border-indigo-200 transition">
+            <i data-lucide="volume-2" class="w-3 h-3"></i> Səsləndir
+          </button>
+        </div>
+        <p id="translateSourceText" class="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-lg border border-slate-100 max-h-28 overflow-y-auto"></p>
+      </div>
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Tərcümə</p>
+          <select id="translateModalLang" class="text-[10px] border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-600 focus:outline-none">
+            <option value="de|az">Alman → Azərbaycan</option>
+            <option value="de|tr">Alman → Türk</option>
+            <option value="de|ru">Alman → Rus</option>
+            <option value="de|en">Alman → İngilis</option>
+            <option value="en|az">İngilis → Azərbaycan</option>
+            <option value="en|tr">İngilis → Türk</option>
+            <option value="ru|tr">Rus → Türk</option>
+            <option value="en|ru">İngilis → Rus</option>
+            <option value="az|en">Azərbaycan → İngilis</option>
+          </select>
+        </div>
+        <div id="translateResultText" class="text-sm font-medium text-slate-900 bg-emerald-50/70 p-3 rounded-lg border border-emerald-100 min-h-[56px]"></div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div class="flex flex-wrap items-center gap-3">
+          <a id="translateGoogleLink" href="https://translate.google.com" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold text-brand-600 hover:underline inline-flex items-center gap-1">
+            <i data-lucide="external-link" class="w-3 h-3"></i> Google Translate
+          </a>
+          <a id="translateYouTubeLink" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold text-rose-600 hover:underline inline-flex items-center gap-1">
+            <i data-lucide="youtube" class="w-3 h-3"></i> YouTube-da tap
+          </a>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="copyTranslateBtn" type="button" class="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">Kopyala</button>
+          <button id="okTranslateBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Bağla</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- YouTube / YouGlish Modal -->
+  <div id="ytModal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+          <i data-lucide="search" class="w-4 h-4 text-rose-600"></i> YouGlish, YouTube və Google
+        </h3>
+        <button id="closeYtModal" type="button" class="text-slate-400 hover:text-slate-700 p-1 rounded">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="bg-slate-50 border border-slate-100 rounded-lg p-2.5">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">Axtarılan söz / ifadə</p>
+        <p id="ytModalQuery" class="text-sm font-bold text-slate-900 break-words"></p>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <a id="ytModalYouGlishLink" href="https://youglish.com" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition shadow-sm">
+          <i data-lucide="play-circle" class="w-4 h-4"></i> YouGlish
+        </a>
+        <a id="ytModalYouTubeLink" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition shadow-sm">
+          <i data-lucide="youtube" class="w-4 h-4"></i> YouTube
+        </a>
+        <a id="ytModalGoogleLink" href="https://www.google.com" target="_blank" rel="noopener noreferrer" class="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition shadow-sm">
+          <i data-lucide="search" class="w-4 h-4"></i> Google
+        </a>
+      </div>
+      <div class="space-y-1">
+        <p class="text-[10px] text-slate-400">Önizləmədə yeni pəncərə bloklanarsa, linki kopyalayıb brauzerdə açın:</p>
+        <div class="flex items-center gap-1.5">
+          <input id="ytModalUrlInput" type="text" readonly class="flex-1 min-w-0 text-[11px] font-mono px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none" />
+          <button id="copyYtUrlBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shrink-0">Kopyala</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notification Settings Modal -->
+  <div id="notifyModal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+          <i data-lucide="bell-ring" class="w-4 h-4 text-amber-600"></i> Söz Bildirişləri (Xatırladıcı)
+        </h3>
+        <button id="closeNotifyModal" type="button" class="text-slate-400 hover:text-slate-700 p-1 rounded">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <p class="text-[11px] text-slate-500">Seçdiyiniz intervalla və ya təyin etdiyiniz saatda ekranda söz və tərcümə kartı çıxacaq.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div>
+          <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Hansı sözlər?</label>
+          <select id="notifySource" class="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none">
+            <option value="segments">Kodlanmış sitatlar</option>
+            <option value="wordFreq">Ən sıx işlənən sözlər</option>
+            <option value="custom">Öz yazdığım sözlər</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Təkrar intervalı</label>
+          <select id="notifyInterval" class="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none">
+            <option value="30">Hər 30 saniyə (test)</option>
+            <option value="60">Hər 1 dəqiqə</option>
+            <option value="300" selected>Hər 5 dəqiqə</option>
+            <option value="900">Hər 15 dəqiqə</option>
+            <option value="1800">Hər 30 dəqiqə</option>
+            <option value="3600">Hər 1 saat</option>
+            <option value="daily">Gündəlik seçilmiş saatda</option>
+          </select>
+        </div>
+      </div>
+      <div id="notifyDailyTimeWrap" class="hidden">
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Gündəlik saat</label>
+        <input id="notifyDailyTime" type="time" value="09:00" class="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none" />
+      </div>
+      <div id="notifyCustomWrap" class="hidden">
+        <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Öz sözləriniz (hər sətirdə 1 söz və ya ifadə)</label>
+        <textarea id="notifyCustomText" rows="3" placeholder="Məsələn:&#10;die Entwicklung&#10;die Möglichkeit&#10;zusammenarbeiten" class="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-400"></textarea>
+      </div>
+      <div id="notifyStatusBox" class="text-[11px] font-medium px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600">
+        Status: Dayandırılıb
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <button id="testNotifyBtn" type="button" class="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition">
+          İndi yoxla
+        </button>
+        <div class="flex items-center gap-2">
+          <button id="stopNotifyBtn" type="button" class="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold transition">Dayandır</button>
+          <button id="startNotifyBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition">Başlat</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- On-Screen Word Notification Popup Card -->
+  <div id="wordNotifyPopup" class="hidden fixed top-16 right-4 z-50 w-[90vw] max-w-sm bg-white border-2 border-amber-300 shadow-2xl rounded-2xl p-3.5 space-y-2">
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-amber-700 inline-flex items-center gap-1">
+        <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i> Söz Xatırladıcısı
+      </span>
+      <button id="closeWordNotifyPopup" type="button" class="text-slate-400 hover:text-slate-700 p-0.5 rounded">
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+    <p id="wordNotifyOrig" class="text-sm font-bold text-slate-900 break-words"></p>
+    <p id="wordNotifyTrans" class="text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-100 rounded-lg px-2.5 py-1.5">Tərcümə edilir...</p>
+    <div class="flex items-center justify-between gap-2 pt-0.5">
+      <div class="flex items-center gap-1">
+        <button id="wordNotifySpeakBtn" type="button" class="text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-200">🔊 Səs</button>
+        <button id="wordNotifyYtBtn" type="button" class="text-[10px] font-semibold text-rose-700 hover:bg-rose-100 px-2 py-1 rounded-lg bg-rose-50 border border-rose-200">▶ YT</button>
+      </div>
+      <button id="wordNotifyNextBtn" type="button" class="text-[10px] font-semibold text-white bg-amber-600 hover:bg-amber-700 px-2.5 py-1 rounded-lg">Növbəti söz →</button>
+    </div>
+  </div>
+
+  <!-- Share / Export Hub Modal -->
+  <div id="shareModal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+          <i data-lucide="share" class="w-4 h-4 text-emerald-600"></i> Paylaş və İxrac Mərkəzi
+        </h3>
+        <button id="closeShareModal" type="button" class="text-slate-400 hover:text-slate-700 p-1 rounded">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div>
+          <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Nəyi paylaşaq?</label>
+          <select id="shareSource" class="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none">
+            <option value="segments">Kodlanmış sitatlar</option>
+            <option value="activeDoc">Aktiv sənədin cümlələri</option>
+            <option value="kwic">KWIC (tapılan cümlələr)</option>
+            <option value="wordFreq">Söz tezliyi və faiz (%)</option>
+            <option value="vocab">Şəxsi Söz Dəftəri (★)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Format</label>
+          <select id="shareFormat" class="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 focus:outline-none">
+            <option value="shortcuts">Shortcuts / Mətn (Orijinal — Tərcümə)</option>
+            <option value="anki">Anki (Orijinal ; Tərcümə)</option>
+            <option value="csv">Cədvəl / CSV (Excel / Sheets)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+          <input id="shareIncludeTrans" type="checkbox" checked class="rounded text-emerald-600" />
+          Tərcüməsi ilə birlikdə paylaş
+        </label>
+        <button id="shareAutoFillTransBtn" type="button" class="text-[11px] font-semibold text-emerald-700 hover:underline inline-flex items-center gap-1">
+          <i data-lucide="languages" class="w-3 h-3"></i> Çatışmayanları tərcümə et
+        </button>
+      </div>
+
+      <textarea id="sharePreview" rows="6" readonly class="w-full text-[11px] font-mono p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-800 focus:outline-none"></textarea>
+
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <button id="shareNativeBtn" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i> Paylaş (Digər proqram)
+        </button>
+        <button id="shareCopyBtn" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition">
+          <i data-lucide="copy" class="w-3.5 h-3.5"></i> Kopyala
+        </button>
+        <button id="shareDownloadBtn" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i> Fayl endir
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app1.js"></script><script src="./app2.js"></script><script src="./app3.js"></script><script src="./app4.js"></script><script src="./app5.js"></script><script src="./app6.js"></script>
+  <script src="./fixes.js"></script>
+</body>
+</html>
