@@ -6,9 +6,14 @@
   const saveKnown = () => { try { localStorage.setItem(KNOWN_KEY, JSON.stringify([...known])); } catch (e) {} };
   const LANGS = ['az', 'ru', 'tr', 'en', 'de'];
   const srcLang = () => (getPair().split('|')[0] || 'de');
-  const norm = (w) => String(w || '').trim().toLowerCase();
+  const norm = (w) => String(w || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!?…;:,"“”„'»«]+$/g, '').trim();
+  const knownBtn = (text, extra = '') => {
+    const on = known.has(norm(text));
+    return `<button type="button" data-known-toggle="${escapeHtml(text)}" class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${on ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-700 border-emerald-300'} ${extra}">${on ? '✓ Bilirəm' : '+ Bilirəm'}</button>`;
+  };
 
   document.head.insertAdjacentHTML('beforeend', `<style>
+    .tap-sentence.known-sent{background:#ecfdf5;border-radius:8px;box-shadow:inset 3px 0 0 #10b981}
     .tap-word.known-word{color:#047857;text-decoration:underline dotted #10b981}
     .ml-chip{display:inline-flex;gap:3px;align-items:baseline;font-size:11px;padding:2px 6px;border-radius:6px;background:#fff;border:1px solid #e2e8f0}
     .ml-chip b{font-size:9px;color:#6366f1;text-transform:uppercase}
@@ -19,7 +24,7 @@
     const isKnown = known.has(norm(word));
     return `<div id="${id}" class="flex flex-wrap items-center gap-1 pt-1" data-ml-word="${escapeHtml(word)}">
       ${LANGS.filter(l => l !== srcLang()).map(l => `<span class="ml-chip"><b>${l}</b><span data-ml-out="${l}">…</span></span>`).join('')}
-      <button type="button" data-known-toggle="${escapeHtml(word)}" class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${isKnown ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-700 border-emerald-300'}">${isKnown ? '✓ Bilirəm' : '+ Bilirəm'}</button>
+      ${knownBtn(word)}
     </div>`;
   }
 
@@ -58,8 +63,9 @@
       const r = origKWIC.apply(this, arguments);
       const q = String(rawQuery || '').trim();
       const sub = document.getElementById('kwicSubtitle');
+      document.getElementById('kwicMulti')?.remove();
       if (q && !/\s/.test(q)) showMulti(sub, 'kwicMulti', q);
-      else document.getElementById('kwicMulti')?.remove();
+      else if (q && sub) sub.insertAdjacentHTML('afterend', `<div id="kwicMulti" class="pt-1">${knownBtn(q)}</div>`);
       return r;
     };
   }
@@ -73,16 +79,28 @@
     if (known.has(k)) known.delete(k); else known.add(k);
     saveKnown();
     const on = known.has(k);
-    btn.textContent = on ? '✓ Bilirəm' : '+ Bilirəm';
-    btn.className = `text-[10px] font-bold px-1.5 py-0.5 rounded border ${on ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-700 border-emerald-300'}`;
+    document.querySelectorAll('[data-known-toggle]').forEach(b => {
+      if (norm(b.dataset.knownToggle) !== k) return;
+      b.textContent = on ? '✓ Bilirəm' : '+ Bilirəm';
+      b.classList.toggle('bg-emerald-600', on); b.classList.toggle('text-white', on); b.classList.toggle('border-emerald-600', on);
+      b.classList.toggle('bg-white', !on); b.classList.toggle('text-emerald-700', !on); b.classList.toggle('border-emerald-300', !on);
+    });
     markKnown();
-    showToast(on ? `✓ "${k}" bildiyiniz sözlərə əlavə olundu` : `"${k}" bildiyiniz sözlərdən çıxarıldı`);
+    const short = k.length > 40 ? k.slice(0, 40) + '…' : k;
+    showToast(on ? `✓ "${short}" bilinənlərə əlavə olundu` : `"${short}" bilinənlərdən çıxarıldı`);
   }, true);
 
   // ===== 2) Bilinən sözləri rəngləmək + mətni bilmə faizi =====
   function markKnown() {
     document.querySelectorAll('#docViewer .tap-word').forEach(el => {
       el.classList.toggle('known-word', known.has(norm(el.dataset.tapWord || el.textContent)));
+    });
+    document.querySelectorAll('#docViewer [data-tap-sid]').forEach(el => {
+      const txt = el.dataset.tapText || '';
+      el.classList.toggle('known-sent', known.has(norm(txt)));
+      const sid = el.dataset.tapSid;
+      const row = document.querySelector(`[data-tap-share="${CSS.escape(sid)}"]`)?.parentElement;
+      if (row && !row.querySelector('[data-known-toggle]')) row.insertAdjacentHTML('afterbegin', knownBtn(txt));
     });
     updateKnowBadge();
   }
@@ -102,9 +120,12 @@
     const kTok = tokens.filter(t => known.has(t)).length;
     const kUniq = [...uniq].filter(t => known.has(t)).length;
     const pct = tokens.length ? Math.round(kTok / tokens.length * 100) : 0;
+    const sents = []; doc.pages.forEach(p => splitIntoSentences(p.text).forEach(x => sents.push(x)));
+    const kS = sents.filter(x => known.has(norm(x))).length;
     badge.innerHTML = `<div class="flex items-center justify-between gap-2 mb-1"><b>Bu mətnin ${pct}%-ni bilirsiniz</b><span class="text-[10px] text-emerald-700">${kUniq} / ${uniq.size} fərqli söz</span></div>
       <div class="h-1.5 rounded-full bg-emerald-100 overflow-hidden"><div class="h-full bg-emerald-500" style="width:${pct}%"></div></div>
-      <p class="text-[10px] text-emerald-700 mt-1">Sözə toxunun → "+ Bilirəm". Bildiyiniz sözlər yaşıl görünür.</p>`;
+      <p class="text-[10px] text-emerald-800 mt-1">Cümlələr: <b>${kS} / ${sents.length}</b> bilinir</p>
+      <p class="text-[10px] text-emerald-700">Söz, cümlə və ya ifadəyə toxunun → "+ Bilirəm". Bilinənlər yaşıl görünür.</p>`;
   }
 
   const origViewer = window.renderDocViewer;
@@ -180,6 +201,7 @@
           <button type="button" data-rs="tr" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
           <button type="button" data-rs="speak" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700">🔊</button>
           <button type="button" data-rs="copy" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700">Kopyala</button>
+          ${knownBtn(e.text)}
           <button type="button" data-rs="save" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-amber-200 text-amber-700">★ Dəftər</button>
           <span class="text-[10px] text-slate-400 self-center">${escapeHtml([...e.docs].join(', '))}</span>
         </div>
@@ -191,6 +213,18 @@
     window.renderAnalysis = renderAnalysis = function () {
       const r = origAnalysis.apply(this, arguments);
       try { renderRepeated(); } catch (e) {}
+      return r;
+    };
+  }
+
+  // İfadələr (n-gram) siyahısına "Bilirəm"
+  const origNgrams = window.renderNgrams;
+  if (typeof origNgrams === 'function') {
+    window.renderNgrams = renderNgrams = function () {
+      const r = origNgrams.apply(this, arguments);
+      document.querySelectorAll('#ngramList [data-kwic-phrase]').forEach(b => {
+        if (!b.parentElement.querySelector('[data-known-toggle]')) b.insertAdjacentHTML('afterend', knownBtn(b.dataset.kwicPhrase, 'shrink-0'));
+      });
       return r;
     };
   }

@@ -1134,7 +1134,7 @@
       document.getElementById('autoCodeKeyword').value = '';
     });
 
-    document.getElementById('tapTranslateToggle').addEventListener('change', renderDocViewer);
+    document.getElementById('tapTranslateToggle').addEventListener('change', () => renderDocViewer());
     document.getElementById('toggleDocMemoBtn').addEventListener('click', () => {
       document.getElementById('docMemoPanel').classList.toggle('hidden');
     });
@@ -1294,7 +1294,7 @@
       renderWordFreqTable();
       renderNgrams();
     });
-    document.getElementById('ngramSize').addEventListener('change', renderNgrams);
+    document.getElementById('ngramSize').addEventListener('change', () => renderNgrams());
     document.getElementById('kwicRunBtn').addEventListener('click', () => renderKWIC(document.getElementById('kwicInput').value));
     document.getElementById('kwicInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); renderKWIC(e.target.value); }
