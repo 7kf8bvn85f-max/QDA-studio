@@ -81,7 +81,13 @@
       <div class="space-y-1.5">
         <p class="text-[11px] font-bold text-slate-600">② Altyazı (SRT)</p>
         <label class="flex items-center justify-center gap-1.5 w-full px-3 py-2.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold cursor-pointer">
-          📄 Altyazı faylı seç (.srt / .vtt)<input id="vidSrtFile" type="file" class="hidden"></label>
+          📄 Altyazı faylı seç (.srt)<input id="vidSrtFile" type="file" accept="text/plain,.srt,.vtt,.txt,application/x-subrip,text/vtt,application/octet-stream" class="hidden"></label>
+        <div class="grid grid-cols-2 gap-1.5">
+          <label class="flex items-center justify-center text-center px-2 py-2 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-[11px] font-semibold cursor-pointer">
+            📁 Seçilmirsə — bura<input id="vidSrtFile2" type="file" class="hidden"></label>
+          <button type="button" id="vidSrtClipBtn" class="px-2 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-800 text-[11px] font-semibold">📋 Kopyaladığımı yapışdır</button>
+        </div>
+        <p class="text-[10px] text-slate-500 leading-snug">iPhone menyu açarsa <b>"Faylı seç / Choose File"</b> seçin → <b>Gözdən keçir → Endirmələr</b>.</p>
         <details class="text-xs"><summary class="text-slate-500 cursor-pointer">və ya altyazı mətnini yapışdır</summary>
           <textarea id="vidSrtText" rows="4" placeholder="SRT və ya YouTube transkript mətnini bura yapışdırın..." class="mt-1.5 w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none"></textarea>
           <button type="button" id="vidSrtPasteBtn" class="mt-1 w-full py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold">Altyazını yüklə</button>
@@ -373,6 +379,18 @@
     if (f) applySubs(await f.text(), f.name);
   };
   $('vidSrtPasteBtn').onclick = () => applySubs($('vidSrtText').value, '');
+  $('vidSrtFile2').onchange = $('vidSrtFile').onchange;
+  $('vidSrtClipBtn').onclick = async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (t && t.trim()) { applySubs(t, ''); return; }
+      showToast('Bufer boşdur — əvvəl altyazı mətnini kopyalayın');
+    } catch (e) {
+      const d = host.querySelector('details'); if (d) d.open = true;
+      $('vidSrtText').focus();
+      showToast('Xanaya basıb saxlayın → "Yapışdır" seçin');
+    }
+  };
   $('vidSearch').oninput = () => renderCues();
   $('vidAutoScroll').onchange = (e) => { autoScroll = e.target.checked; };
   $('vidLibToggle').onclick = () => $('vidLib').classList.toggle('hidden');
