@@ -81,7 +81,7 @@
       <div class="space-y-1.5">
         <p class="text-[11px] font-bold text-slate-600">② Altyazı (SRT)</p>
         <label class="flex items-center justify-center gap-1.5 w-full px-3 py-2.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold cursor-pointer">
-          📄 Altyazı faylı seç (.srt / .vtt)<input id="vidSrtFile" type="file" accept=".srt,.vtt,.txt,text/plain,application/x-subrip" class="hidden"></label>
+          📄 Altyazı faylı seç (.srt / .vtt)<input id="vidSrtFile" type="file" class="hidden"></label>
         <details class="text-xs"><summary class="text-slate-500 cursor-pointer">və ya altyazı mətnini yapışdır</summary>
           <textarea id="vidSrtText" rows="4" placeholder="SRT və ya YouTube transkript mətnini bura yapışdırın..." class="mt-1.5 w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none"></textarea>
           <button type="button" id="vidSrtPasteBtn" class="mt-1 w-full py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold">Altyazını yüklə</button>
