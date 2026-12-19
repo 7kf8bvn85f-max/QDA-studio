@@ -77,6 +77,7 @@
     return clone;
   };
   replaceListener('exportJsonBtn', 'click', () => {
+    if (window.qdaBackup) { window.qdaBackup(); return; }
     const payload = { app: 'QDA Studio', version: 4, exportedAt: new Date().toISOString(),
       docs: state.docs, codes: state.codes, segments: state.segments, vocab: state.vocab || [] };
     downloadBlob(JSON.stringify(payload, null, 2), 'qda_layihe_yedek.json', 'application/json;charset=utf-8;');
@@ -93,6 +94,7 @@
       }
       pushUndo('JSON layihə yükləndi');
       applyParsedState({ ...data, vocab: Array.isArray(data.vocab) ? data.vocab : (state.vocab || []) });
+      if (Array.isArray(data.known) && window.qdaKnownWords) window.qdaKnownWords.merge(data.known);
       state.segmentFilter = 'all';
       saveState();
       renderAll();

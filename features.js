@@ -336,7 +336,55 @@
   });
 
   // Yedəkdə (JSON) bilinən sözlər də olsun
-  window.qdaKnownWords = { get: () => [...known], set: (arr) => { known = new Set((arr || []).map(norm)); saveKnown(); markKnown(); } };
+  window.qdaKnownWords = {
+    get: () => [...known],
+    merge: (arr) => { (arr || []).forEach(x => known.add(norm(x))); saveKnown(); markKnown(); if (state.activeTab === 'study') renderKnownCard(); }
+  };
+
+  // ===== 5) Yedək: JSON (Bildiklərim daxil) + həftəlik xatırlatma =====
+  const LAST_BK = 'qda_last_backup_v1', SNOOZE = 'qda_backup_snooze_v1', FIRST = 'qda_first_use_v1';
+  const DAY = 86400000;
+  if (!localStorage.getItem(FIRST)) localStorage.setItem(FIRST, String(Date.now()));
+
+  window.qdaBackup = async function () {
+    const payload = { app: 'QDA Studio', version: 5, exportedAt: new Date().toISOString(),
+      docs: state.docs, codes: state.codes, segments: state.segments, vocab: state.vocab || [], known: [...known] };
+    const d = new Date();
+    const name = `qda_yedek_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+    const text = JSON.stringify(payload);
+    localStorage.setItem(LAST_BK, String(Date.now()));
+    document.getElementById('backupBanner')?.remove();
+    try {
+      const file = new File([text], name, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ title: 'QDA Studio yedəyi', files: [file] });
+        showToast('Yedək hazırdır ✓');
+        return;
+      }
+    } catch (e) { if (e?.name === 'AbortError') return; }
+    downloadBlob(text, name, 'application/json;charset=utf-8;');
+    showToast(`Yedək endirildi: ${name} (Bildiklərim daxil)`);
+  };
+
+  function checkBackupReminder() {
+    if (!state.docs.length && !(state.vocab || []).length && !known.size) return;
+    const now = Date.now();
+    const last = +localStorage.getItem(LAST_BK) || 0;
+    const first = +localStorage.getItem(FIRST) || now;
+    const snooze = +localStorage.getItem(SNOOZE) || 0;
+    if (now < snooze) return;
+    const due = last ? (now - last > 7 * DAY) : (now - first > 2 * DAY);
+    if (!due || document.getElementById('backupBanner')) return;
+    const ago = last ? `Son yedək: ${Math.floor((now - last) / DAY)} gün əvvəl.` : 'Hələ heç yedək götürülməyib.';
+    document.body.insertAdjacentHTML('beforeend', `<div id="backupBanner" style="position:fixed;left:12px;right:12px;bottom:84px;z-index:60" class="max-w-md mx-auto p-3 rounded-xl bg-slate-900 text-white shadow-xl">
+      <p class="text-sm font-bold">💾 Yedək götürməyin vaxtıdır</p>
+      <p class="text-[11px] text-slate-300 mb-2">${ago} Faylı Drive, iCloud və ya Telegram-a saxlayın — telefon itsə də məlumat itməz.</p>
+      <div class="flex gap-2"><button type="button" id="backupNowBtn" class="flex-1 text-xs font-bold py-2 rounded-lg bg-emerald-500">Yedək götür</button>
+      <button type="button" id="backupLaterBtn" class="text-xs font-semibold px-3 py-2 rounded-lg bg-slate-700">Sonra</button></div></div>`);
+    document.getElementById('backupNowBtn').onclick = () => window.qdaBackup();
+    document.getElementById('backupLaterBtn').onclick = () => { localStorage.setItem(SNOOZE, String(Date.now() + DAY)); document.getElementById('backupBanner')?.remove(); };
+  }
+  setTimeout(checkBackupReminder, 4000);
 
   markKnown();
   if (state.activeTab === 'analysis') renderRepeated();
