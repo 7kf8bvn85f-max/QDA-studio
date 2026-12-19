@@ -158,6 +158,9 @@
     .vid-cue p{font-size:13px;line-height:1.45;color:#1e293b}
     #vidNowLine .tap-word{cursor:pointer}
     html,#tab-video,#vidWordPanel,#vidWordPanel *{touch-action:manipulation}
+    .vw-w{cursor:pointer;border-radius:3px}
+    .vw-w.vw-on{background:#d1fae5;color:#065f46}
+    .vw-tip{display:inline-block;margin:0 3px;padding:0 5px;border-radius:6px;background:#065f46;color:#fff;font-size:10.5px;font-weight:600;line-height:1.6;vertical-align:baseline}
     .vid-cue{content-visibility:auto;contain-intrinsic-size:auto 56px}
     .vid-close-bar{position:sticky;bottom:-12px;margin:6px -12px -12px;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));background:linear-gradient(to top,#fff 75%,rgba(255,255,255,0))}
     .vid-close-bar button{width:100%;height:46px;border-radius:12px;background:#0f172a;color:#fff;font-weight:700;font-size:15px}
@@ -367,6 +370,28 @@
     return new RegExp(`(^|[^\\p{L}])(${safe})(?=$|[^\\p{L}])`, 'giu');
   }
   const HIT_MAX = 40;
+  // Paneldəki cümlələrdə hər söz toxunula bilir → yanında qısa tərcümə
+  function tapWords(text, word) {
+    const lw = (word || '').toLowerCase();
+    return escapeHtml(text).replace(/(<[^>]+>)|(&#?\w+;)|([^<&]+)/g, (m, tag, ent, tx) => {
+      if (tag || ent) return m;
+      return tx.replace(/(\p{L}[\p{L}'’-]*)/gu, (w) => `<span class="vw-w${w.toLowerCase() === lw ? ' search-hit' : ''}">${w}</span>`);
+    });
+  }
+  const wordTrCache = new Map();
+  async function toggleWordTip(span) {
+    const nx = span.nextElementSibling;
+    if (nx && nx.classList.contains('vw-tip')) { nx.remove(); span.classList.remove('vw-on'); return; }
+    const w = span.textContent.trim();
+    const tp = trPair();
+    const tip = document.createElement('span');
+    tip.className = 'vw-tip'; tip.textContent = '…';
+    span.after(tip); span.classList.add('vw-on');
+    const key = tp + '|' + w.toLowerCase();
+    let tr = wordTrCache.get(key);
+    if (tr == null) { tr = (await fetchTranslation(w, tp)) || '—'; wordTrCache.set(key, tr); }
+    tip.textContent = tr;
+  }
   async function showWord(word, fromIdx) {
     const panel = $('vidWordPanel');
     const rx = wordRegex(word);
@@ -396,7 +421,7 @@
           <div class="p-2 rounded-lg bg-slate-50 border border-slate-100" data-vw-cue="${i}">
             <div class="flex items-start gap-2">
               <button type="button" data-vw="play" class="shrink-0 text-[10px] font-bold px-1.5 py-1 rounded bg-brand-600 text-white">▶ ${fmt(cues[i].s)}</button>
-              <p class="text-xs text-slate-800 flex-1">${escapeHtml(cues[i].t).replace(wordRegex(escapeHtml(word)), '$1<span class="search-hit">$2</span>')}</p>
+              <p class="text-xs text-slate-800 flex-1 leading-relaxed">${tapWords(cues[i].t, word)}</p>
             </div>
             <p data-vw-out class="hidden text-[11px] text-emerald-800 mt-1"></p>
             <div class="flex flex-wrap gap-1 mt-1">
@@ -541,6 +566,8 @@
 
   // Söz paneli düymələri
   $('vidWordPanel').onclick = async (e) => {
+    const ww = e.target.closest('.vw-w');
+    if (ww) { toggleWordTip(ww); return; }
     const b = e.target.closest('[data-vw]');
     if (!b) return;
     const panel = $('vidWordPanel');
