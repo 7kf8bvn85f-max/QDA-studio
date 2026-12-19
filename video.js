@@ -166,6 +166,7 @@
     #vidNowLine .tap-word{cursor:pointer}
     html,#tab-video,#vidWordPanel,#vidWordPanel *{touch-action:manipulation}
     .vw-w{cursor:pointer;border-radius:3px}
+    [data-vw-cue].vw-playing{background:#eef2ff!important;border-color:#818cf8!important;box-shadow:inset 3px 0 0 #6366f1}
     .vw-w.vw-on{background:#d1fae5;color:#065f46}
     .vw-tip{display:inline-block;margin:0 3px;padding:0 5px;border-radius:6px;background:#065f46;color:#fff;font-size:10.5px;font-weight:600;line-height:1.6;vertical-align:baseline}
     .vid-cue{content-visibility:auto;contain-intrinsic-size:auto 56px}
@@ -301,13 +302,44 @@
         <span class="vt">▶ ${fmt(c.s)}</span><div class="flex-1 min-w-0"><p>${wrapWordsForTap(escapeHtml(c.t))}</p><p data-cue-tr class="${c.tr && c.trOpen ? '' : 'hidden'} text-[12px] text-emerald-800 mt-0.5">${escapeHtml(c.tr || '')}</p></div><button type="button" data-cue-trbtn class="shrink-0 self-start text-[10px] font-semibold px-1.5 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
       </div>`).join('');
   }
+  // Elementi görünən sahənin (yuxarıdakı video ilə aşağıdakı menyu arasında) ortasına gətir
+  function centerInView(el) {
+    const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--vidH')) || 0) + 8;
+    const bottom = window.innerHeight - 72;
+    const box = $('vidCues');
+    const r = el.getBoundingClientRect(), br = box.getBoundingClientRect();
+    // əvvəlcə siyahının öz içində ortala
+    if (r.top < br.top || r.bottom > br.bottom) box.scrollTo({ top: box.scrollTop + (r.top - br.top) - (br.height - r.height) / 2, behavior: 'smooth' });
+    // sonra səhifəni elə sürüşdür ki, siyahının bu hissəsi görünsün
+    const r2 = el.getBoundingClientRect();
+    if (r2.top < top || r2.bottom > bottom) {
+      const mid = top + (bottom - top) / 2;
+      window.scrollBy({ top: Math.max(br.top - top, Math.min(r2.top - mid + r2.height / 2, br.bottom - bottom)) , behavior: 'smooth' });
+    }
+  }
+  function centerInPanel(row) {
+    const panel = $('vidWordPanel');
+    const target = row.offsetTop - (panel.clientHeight - row.offsetHeight) / 2;
+    panel.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+  }
   function setActive(i) {
     if (i === activeIdx) return;
     const box = $('vidCues');
     box.querySelector('.vid-cue.active')?.classList.remove('active');
     activeIdx = i;
     const el = box.querySelector(`[data-cue="${i}"]`);
-    if (el) { el.classList.add('active'); if (autoScroll && $('vidCuesCard').getBoundingClientRect().top < window.innerHeight) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    const sheetOpen = !$('vidWordPanel').classList.contains('hidden');
+    if (el) {
+      el.classList.add('active');
+      if (autoScroll && !sheetOpen && $('vidCuesCard').getBoundingClientRect().top < window.innerHeight) centerInView(el);
+    }
+    // Söz panelində də oynayan cümləni işarələ və ortada saxla
+    if (sheetOpen) {
+      const panel = $('vidWordPanel');
+      panel.querySelector('.vw-playing')?.classList.remove('vw-playing');
+      const pr = panel.querySelector(`[data-vw-cue="${i}"]`);
+      if (pr) { pr.classList.add('vw-playing'); centerInPanel(pr); }
+    }
     $('vidNowLine').innerHTML = i >= 0 && cues[i] ? wrapWordsForTap(escapeHtml(cues[i].t)) : '';
   }
   function cueAt(t) {
@@ -586,7 +618,11 @@
     if (act === 'save') addWordToVocab(word, '', cues[ci]?.t || cues.find(c => wordRegex(word).test(c.t))?.t || '');
     else if (act === 'speak') speakText(word, vidSrc() + '|az');
     else if (act === 'copy') copyToClipboard(word, 'Kopyalandı');
-    else if (act === 'play') playCue(ci);
+    else if (act === 'play') {
+      playCue(ci);
+      panel.querySelector('.vw-playing')?.classList.remove('vw-playing');
+      if (cueEl) { cueEl.classList.add('vw-playing'); centerInPanel(cueEl); }
+    }
     else if (act === 'cspeak') speakText(cues[ci].t, vidSrc() + '|az');
     else if (act === 'ctr') {
       const out = cueEl.querySelector('[data-vw-out]');
