@@ -95,6 +95,7 @@
       pushUndo('JSON layihə yükləndi');
       applyParsedState({ ...data, vocab: Array.isArray(data.vocab) ? data.vocab : (state.vocab || []) });
       if (Array.isArray(data.known) && window.qdaKnownWords) window.qdaKnownWords.merge(data.known, data.knownLang);
+      if (Array.isArray(data.unknown) && window.qdaUnknown) data.unknown.forEach(x => window.qdaUnknown.add(x));
       state.segmentFilter = 'all';
       saveState();
       renderAll();

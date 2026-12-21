@@ -120,6 +120,7 @@
     return `<div id="${id}" class="flex flex-wrap items-center gap-1 pt-1" data-ml-word="${escapeHtml(word)}">
       ${LANGS.filter(l => l !== wsrc).map(l => `<span class="ml-chip"><b>${l}</b><span data-ml-out="${l}">…</span></span>`).join('')}
       ${knownBtn(word)}
+      ${window.qdaUnknown ? window.qdaUnknown.btn(word) + window.qdaUnknown.explainBtn(word, '') : ''}
     </div>`;
   }
 
@@ -554,7 +555,10 @@
   });
 
   // Yedəkdə (JSON) bilinən sözlər də olsun
-  window.qdaKnown = { has: (t) => known.has(norm(t)), btn: (t, extra) => knownBtn(t, extra) };
+  window.qdaKnown = { has: (t) => known.has(norm(t)), btn: (t, extra) => knownBtn(t, extra),
+    del: (t) => { const k = norm(t); if (!known.delete(k)) return; delete knownLang[k]; saveKnown(); markKnown();
+      document.querySelectorAll('[data-known-toggle]').forEach(b => { if (norm(b.dataset.knownToggle) !== k) return; b.outerHTML = knownBtn(b.dataset.knownToggle, ''); });
+      if (state.activeTab === 'known') renderKnownCard(); } };
   window.qdaKnownWords = {
     get: () => [...known],
     merge: (arr, langs) => { (arr || []).forEach(x => { const k = norm(x); known.add(k); if (langs && langs[k] && !knownLang[k]) knownLang[k] = langs[k]; }); saveKnown(); markKnown(); if (state.activeTab === 'known') renderKnownCard(); }
@@ -567,7 +571,7 @@
 
   window.qdaBackup = async function () {
     const payload = { app: 'QDA Studio', version: 5, exportedAt: new Date().toISOString(),
-      docs: state.docs, codes: state.codes, segments: state.segments, vocab: state.vocab || [], known: [...known], knownLang };
+      docs: state.docs, codes: state.codes, segments: state.segments, vocab: state.vocab || [], known: [...known], knownLang, unknown: window.qdaUnknown ? window.qdaUnknown.list() : [] };
     const d = new Date();
     const name = `qda_yedek_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
     const text = JSON.stringify(payload);

@@ -144,9 +144,11 @@
         <select id="vidTl" title="Tərcümə dili" class="text-[11px] font-bold px-1 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800">
           <option value="az">→ AZ</option><option value="ru">→ RU</option><option value="tr">→ TR</option><option value="en">→ EN</option><option value="de">→ DE</option>
         </select>
+        <button type="button" id="vidExplainBtn" title="Axtarışdakı sözü izah et" class="text-[11px] px-1.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200">ℹ️</button>
         <label class="text-[10px] font-semibold text-slate-600 flex items-center gap-1"><input id="vidAutoScroll" type="checkbox" checked> Izlə</label>
         <button type="button" id="vidToDocBtn" class="text-[10px] font-semibold px-2 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200" title="Altyazını Sənədlərə əlavə et (Analiz üçün)">→ Sənəd</button>
       </div>
+      <div class="flex gap-1 mb-1.5"><button type="button" id="vidQBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-amber-300 bg-amber-50 text-amber-800">❓ Yalnız suallar</button></div>
       <p class="text-[10px] text-slate-400 mb-1.5">Sözə toxunun → hansı cümlələrdə keçir. Vaxta / cümləyə toxunun → video ora keçir.</p>
       <div id="vidCues" class="space-y-1 max-h-[55vh] overflow-y-auto scroll-thin"></div>
     </div>
@@ -292,14 +294,16 @@
   }
 
   // ---------- Altyazı siyahısı ----------
+  const cueBtns = (t) => `<div data-cue-kn class="flex flex-wrap gap-1 mt-1">${knownBtnHtml(t)}${window.qdaUnknown ? window.qdaUnknown.btn(t) + window.qdaUnknown.explainBtn(t) : ''}</div>`;
+  let qOnly = false;
   function renderCues() {
     const card = $('vidCuesCard');
     if (!cues.length) { card.classList.add('hidden'); $('vidNowLine').innerHTML = ''; return; }
     card.classList.remove('hidden');
     const q = ($('vidSearch').value || '').trim().toLowerCase();
-    $('vidCues').innerHTML = cues.map((c, i) => (q && !c.t.toLowerCase().includes(q)) ? '' : `
+    $('vidCues').innerHTML = cues.map((c, i) => ((q && !c.t.toLowerCase().includes(q)) || (qOnly && !window.qdaIsQuestion?.(c.t))) ? '' : `
       <div class="vid-cue ${i === activeIdx ? 'active' : ''}" data-cue="${i}">
-        <span class="vt">▶ ${fmt(c.s)}</span><div class="flex-1 min-w-0"><p>${wrapWordsForTap(escapeHtml(c.t))}</p><p data-cue-tr class="${c.tr && c.trOpen ? '' : 'hidden'} text-[12px] text-emerald-800 mt-0.5">${escapeHtml(c.tr || '')}</p></div><button type="button" data-cue-trbtn class="shrink-0 self-start text-[10px] font-semibold px-1.5 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
+        <span class="vt">▶ ${fmt(c.s)}</span><div class="flex-1 min-w-0"><p>${wrapWordsForTap(escapeHtml(c.t))}</p><div data-cue-trbox class="${c.tr && c.trOpen ? '' : 'hidden'}"><p data-cue-tr class="text-[12px] text-emerald-800 mt-0.5">${escapeHtml(c.tr || '')}</p>${c.tr && c.trOpen ? cueBtns(c.t) : ''}</div></div><button type="button" data-cue-trbtn class="shrink-0 self-start text-[10px] font-semibold px-1.5 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
       </div>`).join('');
   }
   // Elementi görünən sahənin (yuxarıdakı video ilə aşağıdakı menyu arasında) ortasına gətir
@@ -448,6 +452,8 @@
     const tip = document.createElement('span');
     tip.className = 'vw-tip'; tip.textContent = '…';
     span.after(tip); span.classList.add('vw-on');
+    window.qdaUnknown?.add(w);
+    span.classList.add('unk-word');
     const key = tp + '|' + w.toLowerCase();
     let tr = wordTrCache.get(key);
     if (tr == null) { tr = (await fetchTranslation(w, tp)) || '—'; wordTrCache.set(key, tr); }
@@ -475,6 +481,7 @@
               <button type="button" data-vw="ctr" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
               <button type="button" data-vw="cspeak" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700">🔊</button>
               ${knownBtnHtml(cues[i].t)}
+              ${window.qdaUnknown ? window.qdaUnknown.btn(cues[i].t) + window.qdaUnknown.explainBtn(cues[i].t) : ''}
             </div>
           </div>`;
     panelMore = { hits, rowHtml, shown: Math.min(HIT_MAX, hits.length) };
@@ -496,6 +503,10 @@
         <button type="button" data-vw="save" class="text-[10px] font-bold px-1.5 py-0.5 rounded border border-amber-300 bg-white text-amber-700">★ Dəftər</button>
         <button type="button" data-vw="speak" class="text-[10px] font-bold px-1.5 py-0.5 rounded border border-indigo-200 bg-white text-indigo-700">🔊</button>
         <button type="button" data-vw="copy" class="text-[10px] font-bold px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-700">Kopyala</button>
+        ${window.qdaUnknown ? window.qdaUnknown.btn(word) + window.qdaUnknown.explainBtn(word, cues[fromIdx]?.t || '') : ''}
+        <select data-vw-tl style="font-size:11px;height:24px" class="font-bold px-1 rounded border border-emerald-300 bg-emerald-50 text-emerald-800" title="Cümlə tərcüməsinin dili">
+          ${['az', 'ru', 'tr', 'en', 'de'].map(l => `<option value="${l}" ${l === tgtLang() ? 'selected' : ''}>Tərcümə → ${l.toUpperCase()}</option>`).join('')}
+        </select>
         <button type="button" data-vw="forms" class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${formsOn ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-indigo-700 border-indigo-200'}">${formsOn ? '✓ Formaları ilə' : 'Yalnız bu forma'}</button>
       </div>
       <div class="space-y-1" data-vw-list>
@@ -565,6 +576,18 @@
     }
   };
   $('vidSearch').oninput = () => renderCues();
+  $('vidQBtn').onclick = () => {
+    qOnly = !qOnly;
+    const n = cues.filter(c => window.qdaIsQuestion?.(c.t)).length;
+    $('vidQBtn').className = `text-[11px] font-bold px-2 py-1 rounded-full border ${qOnly ? 'bg-amber-500 text-white border-amber-500' : 'border-amber-300 bg-amber-50 text-amber-800'}`;
+    $('vidQBtn').textContent = qOnly ? `❓ Suallar: ${n} — hamısını göstər` : '❓ Yalnız suallar';
+    renderCues();
+  };
+  $('vidExplainBtn').onclick = () => {
+    const t = ($('vidSearch').value || '').trim();
+    if (!t) { showToast('Axtarış xanasına söz yazın, sonra ℹ️ basın'); $('vidSearch').focus(); return; }
+    window.qdaExplain?.(t, cues.find(c => c.t.toLowerCase().includes(t.toLowerCase()))?.t || '');
+  };
   $('vidAutoScroll').onchange = (e) => { autoScroll = e.target.checked; };
   $('vidLibToggle').onclick = () => $('vidLib').classList.toggle('hidden');
   $('vidSetupShow').onclick = () => setSetupCollapsed(false);
@@ -596,9 +619,11 @@
   async function translateCue(i, row) {
     const c = cues[i]; if (!c) return;
     const out = row.querySelector('[data-cue-tr]');
+    const box = row.querySelector('[data-cue-trbox]');
     const tp = trPair();
-    if (c.tr && c.trL === tp && !out.classList.contains('hidden')) { out.classList.add('hidden'); c.trOpen = false; saveLib(); return; }
-    out.classList.remove('hidden'); c.trOpen = true;
+    if (c.tr && c.trL === tp && !box.classList.contains('hidden')) { box.classList.add('hidden'); c.trOpen = false; saveLib(); return; }
+    box.classList.remove('hidden'); c.trOpen = true;
+    if (!box.querySelector('[data-cue-kn]')) box.insertAdjacentHTML('beforeend', cueBtns(c.t));
     if (!c.tr || c.trL !== tp) {
       out.textContent = 'Tərcümə edilir...';
       const tr = await fetchTranslation(c.t, tp);
@@ -635,6 +660,18 @@
   };
 
   // Söz paneli düymələri
+  $('vidWordPanel').onchange = async (e) => {
+    const sel = e.target.closest('[data-vw-tl]');
+    if (!sel) return;
+    localStorage.setItem(TL_KEY, sel.value); $('vidTl').value = sel.value;
+    const panel = $('vidWordPanel');
+    panel.querySelectorAll('.vw-tip').forEach(t => { t.previousElementSibling?.classList.remove('vw-on'); t.remove(); });
+    panel.querySelectorAll('[data-vw-out]:not(.hidden)').forEach(async (out) => {
+      const ci = +out.closest('[data-vw-cue]').dataset.vwCue;
+      out.textContent = 'Tərcümə edilir...';
+      out.textContent = (await fetchTranslation(cues[ci].t, trPair())) || 'Tərcümə tapılmadı';
+    });
+  };
   $('vidWordPanel').onclick = async (e) => {
     const ww = e.target.closest('.vw-w');
     if (ww) { toggleWordTip(ww); return; }
