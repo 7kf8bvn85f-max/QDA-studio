@@ -69,11 +69,38 @@
     if (best[0] !== src && best[1] >= 2 && best[1] >= (sc[src] || 0) + 2) return best[0];
     return src;
   }
+  // Google Translate (pulsuz, qeydiyyatsız). Alınmasa MyMemory-yə qayıdır.
+  const gCache = new Map();
+  let gFailUntil = 0;
+  async function googleTr(text, sl, tl) {
+    const clean = String(text || '').trim().slice(0, 1800);
+    if (!clean || Date.now() < gFailUntil) return '';
+    const key = sl + '|' + tl + '|' + clean;
+    if (gCache.has(key)) return gCache.get(key);
+    try {
+      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl || 'auto')}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean)}`, { signal: ctl.signal });
+      clearTimeout(to);
+      if (!r.ok) throw new Error('http ' + r.status);
+      const data = await r.json();
+      const out = (Array.isArray(data?.[0]) ? data[0] : []).map(x => (x && x[0]) || '').join('').trim();
+      if (!out) throw new Error('empty');
+      if (gCache.size > 3000) gCache.clear();
+      gCache.set(key, out);
+      return out;
+    } catch (e) {
+      gFailUntil = Date.now() + 60000; // 1 dəqiqə MyMemory ilə davam et
+      return '';
+    }
+  }
+  window.qdaGoogleTr = googleTr;
   const _fetchTr = fetchTranslation;
   window.fetchTranslation = fetchTranslation = async function (text, langPair) {
     const [s0, tg] = String(langPair || 'de|az').split('|');
     const s1 = detectSrc(text, s0);
     if (s1 === tg) return String(text || '').trim();
+    const g = await googleTr(text, s1, tg);
+    if (g) return g;
     return _fetchTr(text, s1 + '|' + tg);
   };
   const _speak = speakText;
