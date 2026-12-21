@@ -134,6 +134,52 @@
   function isQuestion(s) { return sentenceType(s) === 'question'; }
   window.qdaSentType = sentenceType;
   window.qdaSentTypeAz = (s) => TYPE_AZ[sentenceType(s)];
+
+  // ===== Zaman təhlili: keçmiş / indiki / gələcək =====
+  const W = (str) => new Set(str.split(' '));
+  const DE_WERDEN = W('werde wirst wird werden werdet');
+  const DE_AUX = W('habe hast hat haben habt bin bist ist sind seid');
+  const DE_PRAET = W('war warst waren wart hatte hattest hatten hattet wurde wurdest wurden konnte konntest konnten musste musstest mussten wollte wolltest wollten sollte solltest sollten durfte durften mochte mochten wusste wusstest wussten ' +
+    'ging gingen kam kamen sah sahen gab gaben nahm nahmen fand fanden stand standen saß saßen lag lagen fuhr fuhren lief liefen rief riefen schrieb schrieben las lasen sprach sprachen traf trafen aß aßen trank tranken schlief schliefen blieb blieben fiel fielen hielt hielten kannte kannten dachte dachten brachte brachten ' +
+    'sagte sagten machte machten fragte fragten spielte spielten lebte lebten wohnte wohnten arbeitete arbeiteten lernte lernten kaufte kauften hörte hörten glaubte glaubten liebte liebten brauchte brauchten suchte suchten zeigte zeigten wartete warteten erzählte erzählten gehörte begann begannen verstand verstanden vergaß bekam bekamen starb trug zog sang half fing');
+  const EN_PAST = W('was were did had went saw came took got made said told gave found thought knew left felt became began brought bought ran sat stood wrote read spoke met ate drank slept kept held fell heard paid sent spent built lost won taught caught sold understood forgot chose drove flew grew threw wore');
+  const EN_ED_STOP = W('need needed red bed seed speed indeed feed weed bleed shed hundred sacred naked wicked ted fred');
+  const RU_FUT = W('буду будешь будет будем будете будут');
+  const RU_L_STOP = W('или или мили земли дела сила стола школа мало тепло светло зло число село дело тело пола стало пила коли если бали');
+  function tenseOf(s) {
+    const t = String(s || '').toLowerCase();
+    const tk = t.match(/\p{L}+(?:'\p{L}+)?/gu) || [];
+    if (!tk.length) return null;
+    const g = window.qdaLang?.guess(s) || '';
+    if (/[а-яё]/.test(t)) {
+      const fi = tk.findIndex(w => RU_FUT.has(w));
+      if (fi >= 0 && tk.slice(fi + 1).some(w => /(ть|ться|ти)$/.test(w))) return { t: 'future', d: 'будущее (буду + инфинитив)' };
+      if (tk.some(w => w.length >= 4 && !RU_L_STOP.has(w) && /[аяеиыуоё]л(а|о|и|ся|ась|ось|ись)?$/.test(w))) return { t: 'past', d: 'прошедшее (-л/-ла/-ли)' };
+      return { t: 'present', d: 'настоящее' };
+    }
+    // Alman (xüsusi sözlərlə)
+    const wi = tk.findIndex(w => DE_WERDEN.has(w));
+    if (wi >= 0 && tk.slice(wi + 1).some(w => /(en|ern|eln)$/.test(w) && !/^ge/.test(w))) return { t: 'future', d: 'Futur I (werden + Infinitiv)' };
+    const ai = tk.findIndex(w => DE_AUX.has(w));
+    if (ai >= 0 && tk.slice(ai + 1).some(w => (/^ge\p{L}{2,}(t|en)$/u.test(w) && !/^(gern|genau|gegen|gestern|geben|gehen|gelten|gewinnen|genug|geht|gibt|gesagt)$/.test(w)) || /iert$/.test(w) || /^(gesagt|gewesen|geworden|verstanden|bekommen|vergessen|besucht|erzählt|verloren|begonnen|passiert|gekommen|gegangen)$/.test(w))) return { t: 'past', d: 'Perfekt (haben/sein + Partizip II)' };
+    if (tk.some(w => DE_PRAET.has(w))) return { t: 'past', d: 'Präteritum' };
+    // İngilis
+      if (/\b(will|shall|won't)\s+\w+|'ll\b|\bgoing to\s+\w+/.test(t)) return { t: 'future', d: 'Future (will / going to)' };
+      if (/\b(have|has|had)\s+(\w+ed|been|done|gone|seen|made|taken|got|given|known|written|eaten)\b/.test(t)) return { t: 'past', d: 'Present/Past Perfect' };
+    if (tk.some(w => EN_PAST.has(w)) || (g === 'en' && tk.some(w => w.length > 4 && /ed$/.test(w) && !EN_ED_STOP.has(w)))) return { t: 'past', d: 'Past Simple' };
+    // Türk
+    if (/[ğışçöü]/.test(t) || g === 'tr' || g === 'az') {
+      if (tk.some(w => /(acak|ecek|acağ|eceğ|yacak|yecek)/.test(w))) return { t: 'future', d: 'gelecek zaman (-acak/-ecek)' };
+      if (tk.some(w => w.length > 3 && /(dı|di|du|dü|tı|ti|tu|tü|mış|miş|muş|müş)(m|n|k|nız|niz|nuz|nüz|lar|ler|ydı|ydi)?$/.test(w) && !/^(şimdi|evdi|hadi|kendi|iyi|gibi|bildi)$/.test(w))) return { t: 'past', d: 'geçmiş zaman (-dı/-mış)' };
+    }
+    return { t: 'present', d: g === 'en' ? 'Present' : g === 'tr' ? 'şimdiki/geniş zaman' : 'Präsens' };
+  }
+  const TENSE_AZ = { past: 'Keçmiş zaman', present: 'İndiki zaman', future: 'Gələcək zaman' };
+  window.qdaTense = tenseOf;
+  window.qdaTenseAz = TENSE_AZ;
+  const TCOL = { past: '#7c3aed', present: '#0284c7', future: '#059669' };
+  const tenseChip = (k, n, on) => `<button type="button" data-tense="${k}" style="border:1px solid ${TCOL[k]};${on ? `background:${TCOL[k]};color:#fff` : `background:#fff;color:${TCOL[k]}`}" class="text-[11px] font-bold px-2.5 py-1 rounded-full">${TENSE_AZ[k]} ${n}</button>`;
+  window.qdaTenseChip = (k, n, on) => tenseChip(k, n, on);
   window.qdaQuestionWords = questionWords;
   // Altyazı sətirlərini tam cümlələrə yığ
   const OPEN_END = /(,|;|\b(der|die|das|den|dem|des|ein|eine|einen|einem|zu|mit|von|für|auf|in|an|und|oder|aber|the|a|an|to|of|and|or|but|и|а|но|в|на|с|ve|ile|ama|və|ilə)$)/i;
@@ -354,7 +400,7 @@
       const [src, tg] = pair.split('|');
       const head = `<div class="flex items-start justify-between gap-2"><div>
           <p class="text-lg font-bold text-slate-900 leading-tight">${esc(text)}</p>
-          <p class="text-[11px] text-indigo-700 font-semibold">${isWord ? 'Söz' : TYPE_AZ[sentenceType(text)]} · dil: ${LN[src] || src.toUpperCase()}</p></div></div>
+          <p class="text-[11px] text-indigo-700 font-semibold">${isWord ? 'Söz' : TYPE_AZ[sentenceType(text)] + (tenseOf(text) ? ' · ⏱ ' + TENSE_AZ[tenseOf(text).t] + ' (' + esc(tenseOf(text).d) + ')' : '')} · dil: ${LN[src] || src.toUpperCase()}</p></div></div>
         <div class="flex flex-wrap gap-1 mt-2">
           ${window.qdaKnown ? window.qdaKnown.btn(text) : ''} ${unkBtn(text)}
           <button type="button" data-qx="speak" class="sl-btn">🔊</button>
@@ -415,6 +461,49 @@
   window.qdaExplain = explain;
 
   // ================= Analiz: sual cümlələri + söz izahı kartları =================
+  function allSentences(src) {
+    if (src === 'video') {
+      let lib = []; try { lib = JSON.parse(localStorage.getItem('qda_videos_v1') || '[]'); } catch (e) {}
+      const out = [];
+      lib.forEach(v => joinCues(v.cues || []).forEach(x => out.push({ text: x.text, meta: `🎬 ${v.title || 'Video'} · ${Math.floor(v.cues[x.i].s / 60)}:${String(Math.floor(v.cues[x.i].s % 60)).padStart(2, '0')}` })));
+      return out;
+    }
+    const out = [];
+    state.docs.forEach(d => d.pages.forEach((p, pi) => splitIntoSentences(p.text).forEach(s => out.push({ text: s.trim(), meta: `${d.name} · səh. ${p.page || pi + 1}`, docId: d.id, pageIdx: pi }))));
+    return out;
+  }
+  function renderTenseCard(host) {
+    let card = $('tenseCard');
+    if (!card) {
+      host.insertAdjacentHTML('beforeend', `<div id="tenseCard" class="bg-white border border-slate-200 rounded-xl p-4 mt-4">
+        <h3 class="text-sm font-bold text-slate-900">⏱ Zamanlar</h3>
+        <p class="text-[11px] text-slate-500 mb-2">Cümlələr hansı zamandadır — keçmiş, indiki, gələcək (təxmini təhlil)</p>
+        <div class="flex gap-1 mb-2" data-tsrc-box>
+          <button type="button" data-tsrc="docs" class="flex-1 text-xs font-semibold py-1.5 rounded-lg"></button>
+          <button type="button" data-tsrc="video" class="flex-1 text-xs font-semibold py-1.5 rounded-lg"></button>
+        </div>
+        <div class="flex flex-wrap gap-1 mb-2" data-tense-box></div>
+        <div id="tenseBody" class="max-h-[420px] overflow-y-auto scroll-thin"></div>
+      </div>`);
+      card = $('tenseCard');
+      card.onclick = (e) => {
+        const a = e.target.closest('[data-tsrc]'); if (a) { renderTenseCard.src = a.dataset.tsrc; renderTenseCard(host); return; }
+        const b = e.target.closest('[data-tense]'); if (b) { renderTenseCard.t = b.dataset.tense; renderTenseCard(host); }
+      };
+    }
+    const src = renderTenseCard.src || 'docs', tt = renderTenseCard.t || 'past';
+    const ds = allSentences('docs'), vs = allSentences('video');
+    card.querySelectorAll('[data-tsrc]').forEach(b => {
+      const on = b.dataset.tsrc === src;
+      b.textContent = b.dataset.tsrc === 'docs' ? `📄 Sənədlər (${ds.length})` : `🎬 Video (${vs.length})`;
+      b.className = `flex-1 text-xs font-semibold py-1.5 rounded-lg ${on ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}`;
+    });
+    const items = (src === 'video' ? vs : ds).map(x => ({ ...x, tense: tenseOf(x.text) })).filter(x => x.tense);
+    const cnt = { past: 0, present: 0, future: 0 };
+    items.forEach(x => cnt[x.tense.t]++);
+    card.querySelector('[data-tense-box]').innerHTML = ['past', 'present', 'future'].map(k => tenseChip(k, cnt[k], tt === k)).join('');
+    $('tenseBody').innerHTML = listBlock(items.filter(x => x.tense.t === tt).map(x => ({ ...x, meta: `${x.meta} · ${x.tense.d}` })), 'Bu zamanda cümlə tapılmadı.');
+  }
   function renderAnalysisCards() {
     const host = $('tab-analysis');
     if (!host) return;
@@ -429,6 +518,7 @@
       $('wordExplainBtn').onclick = go;
       $('wordExplainInput').onkeydown = (e) => { if (e.key === 'Enter') go(); };
     }
+    renderTenseCard(host);
     let card = $('qSentCard');
     if (!card) {
       host.insertAdjacentHTML('beforeend', `<div id="qSentCard" class="bg-white border border-slate-200 rounded-xl p-4 mt-4">
