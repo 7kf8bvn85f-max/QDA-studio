@@ -168,6 +168,7 @@
     #vidNowLine .tap-word{cursor:pointer}
     html,#tab-video,#vidWordPanel,#vidWordPanel *{touch-action:manipulation}
     .vw-w{cursor:pointer;border-radius:3px}
+    .tap-word.q-hl{background:#fef3c7;color:#92400e;font-weight:700;border-radius:3px}
     [data-vw-cue].vw-playing{background:#eef2ff!important;border-color:#818cf8!important;box-shadow:inset 3px 0 0 #6366f1}
     .vw-w.vw-on{background:#d1fae5;color:#065f46}
     .vw-tip{display:inline-block;margin:0 3px;padding:0 5px;border-radius:6px;background:#065f46;color:#fff;font-size:10.5px;font-weight:600;line-height:1.6;vertical-align:baseline}
@@ -299,6 +300,7 @@
   // Altyazını tam cümlələrə yığ (bir cümlə bir neçə altyazı sətrinə bölünə bilər) və sualları tap
   const END_RE = /[.!?…？]["»”')\]]*$/;
   function questionSentences() {
+    if (window.qdaJoinCues) return window.qdaJoinCues(cues).filter(x => window.qdaIsQuestion(x.text));
     const out = [];
     let buf = '', start = -1, end = -1;
     const flush = () => {
@@ -321,14 +323,24 @@
     flush();
     return out;
   }
+  let qWord = '';
+  const qHl = (html, words) => html.replace(/<span class="tap-word" data-tap-word="([^"]+)">/g, (m, w) => words.includes(w.toLowerCase()) ? `<span class="tap-word q-hl" data-tap-word="${w}">` : m);
   function renderQuestions(q) {
-    const list = questionSentences().filter(x => !q || x.text.toLowerCase().includes(q));
-    $('vidCues').innerHTML = `<p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">❓ ${list.length} sual cümləsi tapıldı. ▶ toxunun — video həmin suala keçir.</p>` +
+    const all = questionSentences().map(x => ({ ...x, words: window.qdaQuestionWords?.(x.text) || [], mark: /[?？¿]/.test(x.text) }));
+    const counts = new Map();
+    all.forEach(x => { if (x.mark) counts.set('?', (counts.get('?') || 0) + 1); x.words.forEach(w => counts.set(w, (counts.get(w) || 0) + 1)); });
+    if (qWord && !counts.has(qWord)) qWord = '';
+    const list = all.filter(x => (!q || x.text.toLowerCase().includes(q)) && (!qWord || (qWord === '?' ? x.mark : x.words.includes(qWord))));
+    const chip = (k, label, n) => `<button type="button" data-qw="${escapeHtml(k)}" class="text-[11px] font-semibold px-2 py-0.5 rounded-full border ${qWord === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-amber-800 border-amber-300'}">${label} <span class="opacity-70">${n}</span></button>`;
+    $('vidCues').innerHTML = `<div class="bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
+        <p class="text-[11px] font-semibold text-amber-800 mb-1">❓ ${all.length} sual cümləsi (işarəli və sual sözlü). Sual sözünə görə seçin:</p>
+        <div class="flex flex-wrap gap-1">${chip('', 'Hamısı', all.length)}${counts.has('?') ? chip('?', '„?” işarəli', counts.get('?')) : ''}${[...counts.entries()].filter(([k]) => k !== '?').sort((a, b) => b[1] - a[1]).map(([k, n]) => chip(k, k, n)).join('')}</div>
+      </div>` +
       list.map(x => `
       <div class="vid-cue" data-cue="${x.i}" data-qtext="${escapeHtml(x.text)}" style="content-visibility:visible">
-        <span class="vt">▶ ${fmt(cues[x.i].s)}</span><div class="flex-1 min-w-0"><p>${wrapWordsForTap(escapeHtml(x.text))}</p><div data-q-trbox class="hidden"><p data-q-tr class="text-[12px] text-emerald-800 mt-0.5"></p>${cueBtns(x.text)}</div></div><button type="button" data-q-trbtn class="shrink-0 self-start text-[10px] font-semibold px-1.5 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
+        <span class="vt">▶ ${fmt(cues[x.i].s)}</span><div class="flex-1 min-w-0"><p>${qHl(wrapWordsForTap(escapeHtml(x.text)), x.words)}</p><div data-q-trbox class="hidden"><p data-q-tr class="text-[12px] text-emerald-800 mt-0.5"></p>${cueBtns(x.text)}</div></div><button type="button" data-q-trbtn class="shrink-0 self-start text-[10px] font-semibold px-1.5 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
       </div>`).join('');
-    return list.length;
+    return all.length;
   }
   function renderCues() {
     const card = $('vidCuesCard');
@@ -612,7 +624,7 @@
   };
   $('vidSearch').oninput = () => renderCues();
   $('vidQBtn').onclick = () => {
-    qOnly = !qOnly;
+    qOnly = !qOnly; qWord = '';
     const n = qOnly ? questionSentences().length : 0;
     $('vidQBtn').className = `text-[11px] font-bold px-2 py-1 rounded-full border ${qOnly ? 'bg-amber-500 text-white border-amber-500' : 'border-amber-300 bg-amber-50 text-amber-800'}`;
     $('vidQBtn').textContent = qOnly ? `❓ Suallar: ${n} — hamısını göstər` : '❓ Yalnız suallar';
@@ -680,6 +692,8 @@
 
   // Altyazı siyahısında toxunuş
   $('vidCues').onclick = async (e) => {
+    const qw = e.target.closest('[data-qw]');
+    if (qw) { qWord = qw.dataset.qw; renderCues(); return; }
     const w = e.target.closest('.tap-word');
     const row = e.target.closest('[data-cue]');
     if (!row) return;

@@ -88,18 +88,57 @@
   }).observe(document.body, { childList: true, subtree: true });
 
   // ================= Sual cümlələri =================
-  const QW = new Set(('wer was wo wann warum wie welche welcher welches wieso weshalb woher wohin wozu wem wen wessen ' +
+  const QW = new Set(('wer wen wem wessen wo wohin woher wann warum weshalb wieso weswegen wie welche welcher welches welchen welchem wozu womit wofür worüber woran worauf wovon wobei ' +
     'what who whom whose where when why how which ' +
-    'что кто где когда почему зачем как какой какая какое какие сколько чей куда откуда разве неужели ' +
-    'ne kim nerede neden niçin niye nasıl hangi kaç nereye nereden').split(' '));
+    'что кто кого кому чем где куда откуда когда почему зачем как какой какая какое какие каким какую сколько чей чья чьё чьи ли разве неужели ' +
+    'ne neden niçin niye nasıl nerede nereye nereden hangi kaç kim kimin kime kimi mi mı mu mü misin mısın musun müsün miyim mıyım muyum müyüm miyiz mıyız muyuz müyüz misiniz mısınız musunuz müsünüz ' +
+    'nə niyə necə harada hara haradan haçan hansı neçə').split(' '));
+  // "was" alman dilində sualdır, ingiliscədə isə "idi" deməkdir → yalnız alman cümləsində say
+  const DE_ONLY = new Set(['was']);
+  function questionWords(s) {
+    const t = String(s || '').toLowerCase();
+    const found = [];
+    const toks = t.match(/\p{L}+/gu) || [];
+    let isDe = null;
+    toks.forEach(w => {
+      if (QW.has(w)) { if (!found.includes(w)) found.push(w); }
+      else if (DE_ONLY.has(w)) {
+        if (isDe === null) isDe = (window.qdaLang?.guess(s) || '') === 'de';
+        if (isDe && !found.includes(w)) found.push(w);
+      }
+    });
+    return found;
+  }
   function isQuestion(s) {
     const t = String(s || '').trim();
     if (!t) return false;
     if (/[?？¿]/.test(t)) return true;
-    if (/[.!…]["»”)]*$/.test(t)) return false;
-    const w = (t.toLowerCase().match(/\p{L}+/u) || [''])[0];
-    return QW.has(w) || /\s(mi|mı|mu|mü|ли)$/i.test(t);
+    return questionWords(t).length > 0;
   }
+  window.qdaQuestionWords = questionWords;
+  // Altyazı sətirlərini tam cümlələrə yığ
+  const OPEN_END = /(,|;|\b(der|die|das|den|dem|des|ein|eine|einen|einem|zu|mit|von|für|auf|in|an|und|oder|aber|the|a|an|to|of|and|or|but|и|а|но|в|на|с|ve|ile|ama|və|ilə)$)/i;
+  function joinCues(cues) {
+    const out = [];
+    let buf = '', st = -1, en = -1;
+    const flush = () => { const t = buf.trim(); if (t) out.push({ text: t, i: st, j: en }); buf = ''; st = -1; };
+    cues.forEach((c, i) => {
+      const parts = String(c.t || '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?…？]["»”')\]]*)\s+/);
+      parts.forEach((pt, k) => {
+        if (!pt) return;
+        // yeni sətir böyük hərflə başlayırsa və əvvəlki yarımçıq deyilsə → yeni cümlə
+        if (k === 0 && buf && /^["„«(]?\p{Lu}/u.test(pt) && !OPEN_END.test(buf.trim())) flush();
+        if (st < 0) st = i;
+        en = i;
+        buf += (buf ? ' ' : '') + pt;
+        if (/[.!?…？]["»”')\]]*$/.test(pt)) flush();
+      });
+      if (st >= 0 && i - st >= 3) flush();
+    });
+    flush();
+    return out;
+  }
+  window.qdaJoinCues = joinCues;
   window.qdaIsQuestion = isQuestion;
 
   function docQuestions(docs) {
@@ -114,28 +153,18 @@
     const tm = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
     lib.forEach(v => {
       const cues = v.cues || [];
-      let buf = '', st = -1;
-      const flush = () => { const t = buf.trim(); if (t && (/[?？¿]/.test(t) || isQuestion(t))) out.push({ text: t, meta: `🎬 ${v.title || 'Video'} · ${tm(cues[st].s)}` }); buf = ''; st = -1; };
-      cues.forEach((c, i) => {
-        String(c.t).replace(/\s+/g, ' ').trim().split(/(?<=[.!?…？]["»”')\]]*)\s+/).forEach(pt => {
-          if (!pt) return;
-          if (st < 0) st = i;
-          buf += (buf ? ' ' : '') + pt;
-          if (/[.!?…？]["»”')\]]*$/.test(pt)) flush();
-        });
-        if (st >= 0 && i - st >= 3) flush();
-      });
-      flush();
+      joinCues(cues).forEach(x => { if (isQuestion(x.text)) out.push({ text: x.text, meta: `🎬 ${v.title || 'Video'} · ${tm(cues[x.i].s)}` }); });
     });
     return out;
   }
 
+  const hlQ = (t) => { const ws = questionWords(t); return esc(t).replace(/\p{L}+/gu, w => ws.includes(w.toLowerCase()) ? `<b style="background:#fef3c7;color:#92400e;border-radius:3px">${w}</b>` : w); };
   // Ümumi cümlə siyahısı (sual siyahıları üçün)
   function sentListHtml(items, limit) {
     return items.slice(0, limit).map((it, i) => `
       <div class="sl-item" data-sl-text="${esc(it.text)}" ${it.docId ? `data-sl-doc="${esc(it.docId)}" data-sl-page="${it.pageIdx}"` : ''}>
         <p class="text-[10px] text-slate-400 mb-0.5">${esc(it.meta || '')}</p>
-        <p class="text-xs text-slate-800">${esc(it.text)}</p>
+        <p class="text-xs text-slate-800">${hlQ(it.text)}</p>
         <p data-sl-out class="hidden text-[11.5px] text-emerald-800 mt-1"></p>
         <div class="flex flex-wrap gap-1 mt-1.5">
           <button type="button" data-sl="tr" class="sl-btn" style="border-color:#a7f3d0;color:#047857">Tərcümə → ${LN[tl()]}</button>
