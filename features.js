@@ -452,16 +452,30 @@
     const words = all.filter(x => !/\s/.test(x)).sort();
     const sents = all.filter(x => /\s/.test(x)).sort();
     const tokens = [], sentAll = [];
-    state.docs.filter(d => kLang === 'all' || docLang(d) === kLang).forEach(d => d.pages.forEach(p => {
-      (p.text.toLowerCase().match(/\p{L}{2,}/gu) || []).forEach(t => tokens.push(t));
-      splitIntoSentences(p.text).forEach(x => sentAll.push(norm(x)));
-    }));
+    const addText = (t, sentList) => {
+      (String(t).toLowerCase().match(/\p{L}{2,}/gu) || []).forEach(w => tokens.push(w));
+      sentList.forEach(x => sentAll.push(norm(x)));
+    };
+    // Sənədlər
+    state.docs.filter(d => kLang === 'all' || docLang(d) === kLang).forEach(d => d.pages.forEach(p => addText(p.text, splitIntoSentences(p.text))));
+    // Video altyazıları (kitabxanadakı bütün videolar)
+    let vids = [];
+    try { vids = JSON.parse(localStorage.getItem('qda_videos_v1') || '[]'); } catch (e) {}
+    let vCues = 0;
+    vids.forEach(v => {
+      const cues = v.cues || [];
+      if (!cues.length) return;
+      const vl = v.lang || guessLang(cues.slice(0, 200).map(c => c.t).join(' ')) || 'de';
+      if (kLang !== 'all' && vl !== kLang) return;
+      cues.forEach(c => { addText(c.t, [c.t]); vCues++; });
+    });
     const uniq = new Set(tokens);
     const kTok = tokens.filter(t => known.has(t)).length;
     const kUniq = [...uniq].filter(t => known.has(t)).length;
     const kSent = sentAll.filter(x => known.has(x)).length;
-    const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
-    return { words, sents, wPct: pct(kTok, tokens.length), uPct: pct(kUniq, uniq.size), kUniq, uniq: uniq.size, sPct: pct(kSent, sentAll.length), kSent, sTotal: sentAll.length };
+    const pct = (a, b) => { if (!b) return 0; const v = a / b * 100; return v > 0 && v < 10 ? Math.round(v * 10) / 10 : Math.round(v); };
+    return { words, sents, wPct: pct(kTok, tokens.length), uPct: pct(kUniq, uniq.size), kUniq, uniq: uniq.size, sPct: pct(kSent, sentAll.length), kSent, sTotal: sentAll.length,
+      nDocs: state.docs.length, nVids: vids.filter(v => (v.cues || []).length).length, vCues };
   }
 
   function renderKnownCard() {
@@ -531,7 +545,7 @@
     document.getElementById('knownStats').innerHTML =
       box(`Bildiyim sözlər${kLang !== 'all' ? ' · ' + kLang.toUpperCase() : ''}`, st.words.length, `Mətnlərdəki fərqli sözlərin ${st.uPct}%-i (${st.kUniq}/${st.uniq})`) +
       box(`Bildiyim cümlə / ifadə${kLang !== 'all' ? ' · ' + kLang.toUpperCase() : ''}`, st.sents.length, `Mətnlərdəki cümlələrin ${st.sPct}%-i (${st.kSent}/${st.sTotal})`) +
-      `<div class="col-span-2 p-2.5 rounded-lg bg-emerald-600 text-white"><div class="flex justify-between text-xs font-semibold mb-1"><span>${kLang === 'all' ? 'Bütün mətnlərin' : kLang.toUpperCase() + ' mətnlərin'} bilinən hissəsi</span><span>${st.wPct}%</span></div><div class="h-1.5 rounded-full bg-emerald-800/40 overflow-hidden"><div class="h-full bg-white" style="width:${st.wPct}%"></div></div></div>`;
+      `<div class="col-span-2 p-2.5 rounded-lg bg-emerald-600 text-white"><div class="flex justify-between text-xs font-semibold mb-1"><span>${kLang === 'all' ? 'Bütün mətnlərin' : kLang.toUpperCase() + ' mətnlərin'} bilinən hissəsi (sənəd + video)</span><span>${st.wPct}%</span></div><div class="h-1.5 rounded-full bg-emerald-800/40 overflow-hidden"><div class="h-full bg-white" style="width:${Math.max(st.wPct, st.wPct > 0 ? 1 : 0)}%"></div></div><p class="text-[10px] opacity-80 mt-1">Hesablanır: ${st.nDocs} sənəd + ${st.nVids} video (${st.vCues} altyazı cümləsi)${!st.nDocs && !st.nVids ? ' — faiz üçün sənəd və ya video yükləyin' : ''}</p></div>`;
     card.querySelectorAll('[data-ktab]').forEach(b => {
       const on = b.dataset.ktab === kTab;
       b.textContent = b.dataset.ktab === 'words' ? `Sözlər (${st.words.length})` : `Cümlələr / ifadələr (${st.sents.length})`;
