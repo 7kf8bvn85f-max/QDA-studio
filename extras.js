@@ -157,12 +157,23 @@
       if (tk.some(w => w.length >= 4 && !RU_L_STOP.has(w) && /[аяеиыуоё]л(а|о|и|ся|ась|ось|ись)?$/.test(w))) return { t: 'past', d: 'прошедшее (-л/-ла/-ли)' };
       return { t: 'present', d: 'настоящее' };
     }
-    // Alman (xüsusi sözlərlə)
+    // Alman: 6 zaman — Präsens, Präteritum, Perfekt, Plusquamperfekt, Futur I, Futur II
+    const isPart = (w) => (/^ge\p{L}{2,}(t|en)$/u.test(w) && !/^(gern|genau|gegen|gestern|geben|gehen|gelten|gewinnen|genug|geht|gibt|gehören|genießen|geschehen|gefallen|gelingen)$/.test(w)) || /\p{L}{3,}iert$/u.test(w) ||
+      /^(gesagt|gewesen|geworden|verstanden|bekommen|vergessen|besucht|erzählt|verloren|begonnen|passiert|gekommen|gegangen|erklärt|bezahlt|verkauft|entschieden|erreicht|versucht|verlassen|vorbereitet|angefangen|aufgestanden|angerufen|eingekauft|mitgebracht|ausgegangen|eingeladen|zurückgekommen)$/.test(w) ||
+      /^(an|auf|aus|ein|mit|nach|vor|zu|zurück|weg|ab|her|hin|fern|fest|los)ge\p{L}{2,}(t|en)$/u.test(w);
+    const DE_AUX_PAST = W('hatte hattest hatten hattet war warst waren wart');
     const wi = tk.findIndex(w => DE_WERDEN.has(w));
-    if (wi >= 0 && tk.slice(wi + 1).some(w => /(en|ern|eln)$/.test(w) && !/^ge/.test(w))) return { t: 'future', d: 'Futur I (werden + Infinitiv)' };
+    if (wi >= 0) {
+      const rest = tk.slice(wi + 1);
+      if (rest.some(isPart) && rest.some(w => w === 'haben' || w === 'sein')) return { t: 'future', d: 'Futur II (werden + Partizip II + haben/sein)', de: 'Futur II' };
+      if (rest.some(w => /(en|ern|eln)$/.test(w) && !isPart(w))) return { t: 'future', d: 'Futur I (werden + Infinitiv)', de: 'Futur I' };
+      if (rest.some(isPart)) return { t: 'present', d: 'Präsens Passiv (wird + Partizip II)', de: 'Präsens' };
+    }
+    const pi = tk.findIndex(w => DE_AUX_PAST.has(w));
+    if (pi >= 0 && tk.slice(pi + 1).some(isPart)) return { t: 'past', d: 'Plusquamperfekt (hatte/war + Partizip II)', de: 'Plusquamperfekt' };
     const ai = tk.findIndex(w => DE_AUX.has(w));
-    if (ai >= 0 && tk.slice(ai + 1).some(w => (/^ge\p{L}{2,}(t|en)$/u.test(w) && !/^(gern|genau|gegen|gestern|geben|gehen|gelten|gewinnen|genug|geht|gibt|gesagt)$/.test(w)) || /iert$/.test(w) || /^(gesagt|gewesen|geworden|verstanden|bekommen|vergessen|besucht|erzählt|verloren|begonnen|passiert|gekommen|gegangen)$/.test(w))) return { t: 'past', d: 'Perfekt (haben/sein + Partizip II)' };
-    if (tk.some(w => DE_PRAET.has(w))) return { t: 'past', d: 'Präteritum' };
+    if (ai >= 0 && tk.slice(ai + 1).some(isPart)) return { t: 'past', d: 'Perfekt (haben/sein + Partizip II)', de: 'Perfekt' };
+    if (tk.some(w => DE_PRAET.has(w))) return { t: 'past', d: 'Präteritum', de: 'Präteritum' };
     // İngilis
       if (/\b(will|shall|won't)\s+\w+|'ll\b|\bgoing to\s+\w+/.test(t)) return { t: 'future', d: 'Future (will / going to)' };
       if (/\b(have|has|had)\s+(\w+ed|been|done|gone|seen|made|taken|got|given|known|written|eaten)\b/.test(t)) return { t: 'past', d: 'Present/Past Perfect' };
@@ -172,7 +183,9 @@
       if (tk.some(w => /(acak|ecek|acağ|eceğ|yacak|yecek)/.test(w))) return { t: 'future', d: 'gelecek zaman (-acak/-ecek)' };
       if (tk.some(w => w.length > 3 && /(dı|di|du|dü|tı|ti|tu|tü|mış|miş|muş|müş)(m|n|k|nız|niz|nuz|nüz|lar|ler|ydı|ydi)?$/.test(w) && !/^(şimdi|evdi|hadi|kendi|iyi|gibi|bildi)$/.test(w))) return { t: 'past', d: 'geçmiş zaman (-dı/-mış)' };
     }
-    return { t: 'present', d: g === 'en' ? 'Present' : g === 'tr' ? 'şimdiki/geniş zaman' : 'Präsens' };
+    if (g === 'en') return { t: 'present', d: 'Present' };
+    if (g === 'tr' || g === 'az') return { t: 'present', d: 'şimdiki/geniş zaman' };
+    return { t: 'present', d: 'Präsens', de: 'Präsens' };
   }
   const TENSE_AZ = { past: 'Keçmiş zaman', present: 'İndiki zaman', future: 'Gələcək zaman' };
   window.qdaTense = tenseOf;
@@ -180,6 +193,82 @@
   const TCOL = { past: '#7c3aed', present: '#0284c7', future: '#059669' };
   const tenseChip = (k, n, on) => `<button type="button" data-tense="${k}" style="border:1px solid ${TCOL[k]};${on ? `background:${TCOL[k]};color:#fff` : `background:#fff;color:${TCOL[k]}`}" class="text-[11px] font-bold px-2.5 py-1 rounded-full">${TENSE_AZ[k]} ${n}</button>`;
   window.qdaTenseChip = (k, n, on) => tenseChip(k, n, on);
+  const DE_TENSES = ['Präsens', 'Präteritum', 'Perfekt', 'Plusquamperfekt', 'Futur I', 'Futur II'];
+  const DE_TENSE_AZ = { 'Präsens': 'indiki', 'Präteritum': 'keçmiş (yazı dili)', 'Perfekt': 'keçmiş (danışıq dili)', 'Plusquamperfekt': 'keçmişdən əvvəlki keçmiş', 'Futur I': 'gələcək', 'Futur II': 'gələcəkdə bitmiş' };
+  window.qdaDeTenses = DE_TENSES;
+  window.qdaDeTenseChip = (k, n, on) => `<button type="button" data-tense="de:${k}" style="border:1px solid #a78bfa;${on ? 'background:#6d28d9;color:#fff' : 'background:#f5f3ff;color:#5b21b6'}" class="text-[10.5px] font-semibold px-2 py-0.5 rounded-full">${k} <span style="opacity:.7">(${DE_TENSE_AZ[k]})</span> ${n}</button>`;
+
+  // ===== Alman sözönüləri (Präpositionen) və ayrılan fel hissələri =====
+  const PREP = {
+    aus: ['-dan/-dən, içindən; haradan gəlir (mənşə)', 'Dativ', 'aus Deutschland — Almaniyadan'],
+    auf: ['üstündə / üstünə', 'Dativ (harada?) / Akkusativ (haraya?)', 'auf dem Tisch — masanın üstündə'],
+    an: ['yanında, kənarında; -a/-ə (divara, pəncərəyə)', 'Dativ / Akkusativ', 'an der Wand — divarda'],
+    in: ['içində / içinə', 'Dativ / Akkusativ', 'in der Stadt — şəhərdə'],
+    mit: ['ilə, birlikdə', 'Dativ', 'mit dem Bus — avtobusla'],
+    von: ['-dan/-dən; -ın/-in (aidlik)', 'Dativ', 'von meiner Mutter — anamdan'],
+    zu: ['-a/-ə (birinin yanına), -maq üçün', 'Dativ', 'zum Arzt — həkimə'],
+    bei: ['yanında, -da (evdə, işdə)', 'Dativ', 'bei mir — məndə'],
+    nach: ['-dan sonra; -a/-ə (ölkəyə, şəhərə)', 'Dativ', 'nach Berlin — Berlinə'],
+    seit: ['-dan bəri', 'Dativ', 'seit zwei Jahren — iki ildir'],
+    ab: ['-dan etibarən', 'Dativ', 'ab Montag — bazar ertəsindən'],
+    'für': ['üçün', 'Akkusativ', 'für dich — sənin üçün'],
+    durch: ['içindən keçərək; vasitəsilə', 'Akkusativ', 'durch den Park — parkın içindən'],
+    gegen: ['qarşı; təxminən (saat)', 'Akkusativ', 'gegen 8 Uhr — saat 8 radələrində'],
+    ohne: ['-sız/-siz, olmadan', 'Akkusativ', 'ohne Zucker — şəkərsiz'],
+    um: ['ətrafında; saat (um 8 Uhr)', 'Akkusativ', 'um 8 Uhr — saat 8-də'],
+    bis: ['-a/-ə qədər', 'Akkusativ', 'bis morgen — sabaha qədər'],
+    'über': ['üstündə (toxunmadan); haqqında', 'Dativ / Akkusativ', 'über das Wetter — hava haqqında'],
+    unter: ['altında', 'Dativ / Akkusativ', 'unter dem Bett — çarpayının altında'],
+    vor: ['qarşısında; əvvəl', 'Dativ / Akkusativ', 'vor zwei Jahren — iki il əvvəl'],
+    hinter: ['arxasında', 'Dativ / Akkusativ', 'hinter dem Haus — evin arxasında'],
+    neben: ['yanında', 'Dativ / Akkusativ', 'neben mir — mənim yanımda'],
+    zwischen: ['arasında', 'Dativ / Akkusativ', 'zwischen uns — aramızda'],
+    ein: ['(ayrılan fel hissəsi) içəri', '', 'einkaufen — alış-veriş etmək'],
+    zurück: ['(ayrılan fel hissəsi) geri', '', 'zurückkommen — geri qayıtmaq'],
+    los: ['(ayrılan fel hissəsi) başlamaq, getmək', '', 'losgehen — yola düşmək'],
+    weg: ['(ayrılan fel hissəsi) uzağa, getmək', '', 'weggehen — çıxıb getmək'],
+    fern: ['(ayrılan fel hissəsi) uzaq', '', 'fernsehen — televizor baxmaq'],
+  };
+  const CONTR = { im: ['in', 'in + dem'], ins: ['in', 'in + das'], am: ['an', 'an + dem'], ans: ['an', 'an + das'], zum: ['zu', 'zu + dem'], zur: ['zu', 'zu + der'], vom: ['von', 'von + dem'], beim: ['bei', 'bei + dem'], aufs: ['auf', 'auf + das'], 'fürs': ['für', 'für + das'], ums: ['um', 'um + das'], durchs: ['durch', 'durch + das'] };
+  const SEP_AZ = { aufstehen: 'qalxmaq (yataqdan)', aufmachen: 'açmaq', aufhören: 'dayandırmaq', aufräumen: 'yığışdırmaq', ausgehen: 'çölə çıxmaq, əylənməyə getmək', aussehen: 'görünmək', aussteigen: '(nəqliyyatdan) düşmək', ausziehen: 'soyunmaq; köçmək', anrufen: 'zəng etmək', anfangen: 'başlamaq', ankommen: 'gəlib çatmaq', anziehen: 'geyinmək', ansehen: 'baxmaq', mitkommen: 'birlikdə gəlmək', mitbringen: 'özü ilə gətirmək', mitnehmen: 'özü ilə götürmək', zumachen: 'bağlamaq', zuhören: 'qulaq asmaq', einkaufen: 'alış-veriş etmək', einsteigen: '(nəqliyyata) minmək', einladen: 'dəvət etmək', einschlafen: 'yuxuya getmək', abfahren: 'yola düşmək', abholen: 'gedib götürmək', umsteigen: 'aktarma etmək', umziehen: 'köçmək; paltar dəyişmək', zurückkommen: 'geri qayıtmaq', losgehen: 'yola düşmək, başlamaq', weggehen: 'çıxıb getmək', fernsehen: 'televizora baxmaq', vorstellen: 'təqdim etmək; təsəvvür etmək', vorbereiten: 'hazırlamaq', nachdenken: 'düşünmək', beibringen: 'öyrətmək', stattfinden: 'baş tutmaq', kennenlernen: 'tanış olmaq' };
+  const ARTS = W('der die das den dem des ein eine einen einem einer eines mein meine meinen meinem dein deine sein seine ihr ihre unser unsere');
+  const isGerman = (t) => /[äöüß]/i.test(t) || (window.qdaLang?.guess(t) || '') === 'de';
+  function verbInf(v) {
+    v = v.toLowerCase();
+    const irr = { bin: 'sein', bist: 'sein', ist: 'sein', sind: 'sein', hat: 'haben', hast: 'haben', habe: 'haben', sieht: 'sehen', siehst: 'sehen', fährt: 'fahren', fährst: 'fahren', nimmt: 'nehmen', nimmst: 'nehmen', gibt: 'geben', läuft: 'laufen', schläft: 'schlafen', liest: 'lesen', spricht: 'sprechen', isst: 'essen', hält: 'halten', lädt: 'laden', zieht: 'ziehen', stand: 'stehen', kam: 'kommen', ging: 'gehen', rief: 'rufen', fing: 'fangen', sah: 'sehen', nahm: 'nehmen', fuhr: 'fahren' };
+    if (irr[v]) return irr[v];
+    if (/(e|el|er)n$/.test(v) && v.length > 4) return v;
+    return v.replace(/(est|st|et|t|e|en)$/, '') + 'en';
+  }
+  function findPreps(text) {
+    if (!isGerman(text)) return [];
+    const out = [];
+    String(text).split(/[,.;:!?—–]+/).forEach(cl => {
+      const tk = cl.match(/\p{L}+/gu) || [];
+      tk.forEach((raw, i) => {
+        const lw = raw.toLowerCase();
+        let base = lw, contr = '';
+        if (CONTR[lw]) { base = CONTR[lw][0]; contr = CONTR[lw][1]; }
+        if (!PREP[base]) return;
+        const last = i === tk.length - 1 && i >= 2 && !ARTS.has((tk[i - 1] || '').toLowerCase()) && !contr;
+        if (last) {
+          const fin = /^(ich|du|er|sie|es|wir|ihr|man)$/i.test(tk[0]) ? tk[1] : tk[0];
+          const inf = base + verbInf(fin || '');
+          out.push({ w: base, kind: 'sep', note: `${raw} — ayrılan fel hissəsi: ${fin} … ${raw} → ${inf}${SEP_AZ[inf] ? ' (' + SEP_AZ[inf] + ')' : ' (təxmini)'}` });
+        } else if (base !== 'ein' && !['zurück', 'los', 'weg', 'fern'].includes(base)) {
+          out.push({ w: base, kind: 'prep', note: `${raw}${contr ? ' (= ' + contr + ')' : ''} — sözönü: ${PREP[base][0]}${PREP[base][1] ? ' · ' + PREP[base][1] : ''}` });
+        }
+      });
+    });
+    return out;
+  }
+  function prepInfoHtml(w) {
+    const p = PREP[w]; if (!p) return '';
+    const seps = Object.keys(SEP_AZ).filter(k => k.startsWith(w)).slice(0, 5);
+    return `<b>${esc(w)}</b> — ${esc(p[0])}${p[1] ? `<br><span class="text-slate-500">Hal:</span> ${esc(p[1])}` : ''}<br><span class="text-slate-500">Nümunə:</span> ${esc(p[2])}` +
+      (seps.length ? `<br><span class="text-slate-500">Ayrılan fellər:</span> ${seps.map(k => `${esc(k)} (${esc(SEP_AZ[k])})`).join(', ')} — cümlədə "${esc(w)}" sona keçir: <i>Ich ${esc(verbInf(seps[0].slice(w.length)).replace(/en$/, 'e'))} … ${esc(w)}.</i>` : '');
+  }
+  window.qdaPrep = { find: findPreps, infoHtml: prepInfoHtml, list: Object.keys(PREP) };
   window.qdaQuestionWords = questionWords;
   // Altyazı sətirlərini tam cümlələrə yığ
   const OPEN_END = /(,|;|\b(der|die|das|den|dem|des|ein|eine|einen|einem|zu|mit|von|für|auf|in|an|und|oder|aber|the|a|an|to|of|and|or|but|и|а|но|в|на|с|ve|ile|ama|və|ilə)$)/i;
@@ -472,6 +561,44 @@
     state.docs.forEach(d => d.pages.forEach((p, pi) => splitIntoSentences(p.text).forEach(s => out.push({ text: s.trim(), meta: `${d.name} · səh. ${p.page || pi + 1}`, docId: d.id, pageIdx: pi }))));
     return out;
   }
+  function renderPrepCard(host) {
+    let card = $('prepCard');
+    if (!card) {
+      host.insertAdjacentHTML('beforeend', `<div id="prepCard" class="bg-white border border-slate-200 rounded-xl p-4 mt-4">
+        <h3 class="text-sm font-bold text-slate-900">🔤 Sözönülər (aus, auf, mit, von...)</h3>
+        <p class="text-[11px] text-slate-500 mb-2">Alman cümlələrində sözönüləri və ayrılan fel hissələri: mənası, halı (Dativ/Akkusativ) və işləndiyi cümlələr</p>
+        <div class="flex gap-1 mb-2">
+          <button type="button" data-psrc="docs" class="flex-1 text-xs font-semibold py-1.5 rounded-lg"></button>
+          <button type="button" data-psrc="video" class="flex-1 text-xs font-semibold py-1.5 rounded-lg"></button>
+        </div>
+        <div class="flex flex-wrap gap-1 mb-2" data-prep-box></div>
+        <div data-prep-info></div>
+        <div id="prepBody" class="max-h-[420px] overflow-y-auto scroll-thin"></div>
+      </div>`);
+      card = $('prepCard');
+      card.onclick = (e) => {
+        const a = e.target.closest('[data-psrc]'); if (a) { renderPrepCard.src = a.dataset.psrc; renderPrepCard(host); return; }
+        const b = e.target.closest('[data-prepc]'); if (b) { renderPrepCard.w = b.dataset.prepc; renderPrepCard(host); }
+      };
+    }
+    const src = renderPrepCard.src || 'docs';
+    const pick = (arr) => arr.map(x => ({ ...x, hits: findPreps(x.text) })).filter(x => x.hits.length);
+    const ds = pick(allSentences('docs')), vs = pick(allSentences('video'));
+    card.querySelectorAll('[data-psrc]').forEach(b => {
+      const on = b.dataset.psrc === src;
+      b.textContent = b.dataset.psrc === 'docs' ? `📄 Sənədlər (${ds.length})` : `🎬 Video (${vs.length})`;
+      b.className = `flex-1 text-xs font-semibold py-1.5 rounded-lg ${on ? 'bg-cyan-600 text-white' : 'bg-slate-100 text-slate-600'}`;
+    });
+    const items = src === 'video' ? vs : ds;
+    const cnt = new Map();
+    items.forEach(x => [...new Set(x.hits.map(h => h.w))].forEach(w => cnt.set(w, (cnt.get(w) || 0) + 1)));
+    let w = renderPrepCard.w || '';
+    if (w && !cnt.has(w)) w = '';
+    if (!w && cnt.size) w = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    card.querySelector('[data-prep-box]').innerHTML = [...cnt.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `<button type="button" data-prepc="${k}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border" style="${k === w ? 'background:#0891b2;color:#fff;border-color:#0891b2' : 'background:#fff;color:#0e7490;border-color:#67e8f9'}">${k} <span style="opacity:.7">${n}</span></button>`).join('') || '<p class="text-xs text-slate-400">Alman cümləsində sözönü tapılmadı.</p>';
+    card.querySelector('[data-prep-info]').innerHTML = w ? `<div class="text-[11.5px] text-slate-700 bg-cyan-50 rounded-md p-2 border border-cyan-100 mb-2">${prepInfoHtml(w)}</div>` : '';
+    $('prepBody').innerHTML = w ? listBlock(items.filter(x => x.hits.some(h => h.w === w)).map(x => ({ ...x, meta: `${x.meta} · ${x.hits.filter(h => h.w === w).map(h => h.note).join(' · ')}` })), '') : '';
+  }
   function renderTenseCard(host) {
     let card = $('tenseCard');
     if (!card) {
@@ -499,10 +626,11 @@
       b.className = `flex-1 text-xs font-semibold py-1.5 rounded-lg ${on ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}`;
     });
     const items = (src === 'video' ? vs : ds).map(x => ({ ...x, tense: tenseOf(x.text) })).filter(x => x.tense);
-    const cnt = { past: 0, present: 0, future: 0 };
-    items.forEach(x => cnt[x.tense.t]++);
-    card.querySelector('[data-tense-box]').innerHTML = ['past', 'present', 'future'].map(k => tenseChip(k, cnt[k], tt === k)).join('');
-    $('tenseBody').innerHTML = listBlock(items.filter(x => x.tense.t === tt).map(x => ({ ...x, meta: `${x.meta} · ${x.tense.d}` })), 'Bu zamanda cümlə tapılmadı.');
+    const cnt = { past: 0, present: 0, future: 0 }, dcnt = {};
+    items.forEach(x => { cnt[x.tense.t]++; if (x.tense.de) dcnt[x.tense.de] = (dcnt[x.tense.de] || 0) + 1; });
+    card.querySelector('[data-tense-box]').innerHTML = ['past', 'present', 'future'].map(k => tenseChip(k, cnt[k], tt === k)).join('') +
+      (Object.keys(dcnt).length ? `<p class="w-full text-[10.5px] font-semibold text-violet-700 mt-1">🇩🇪 Alman dilinin 6 zamanı:</p>${DE_TENSES.map(k => window.qdaDeTenseChip(k, dcnt[k] || 0, tt === 'de:' + k)).join('')}` : '');
+    $('tenseBody').innerHTML = listBlock(items.filter(x => tt.startsWith('de:') ? x.tense.de === tt.slice(3) : x.tense.t === tt).map(x => ({ ...x, meta: `${x.meta} · ${x.tense.d}` })), 'Bu zamanda cümlə tapılmadı.');
   }
   function renderAnalysisCards() {
     const host = $('tab-analysis');
@@ -519,6 +647,7 @@
       $('wordExplainInput').onkeydown = (e) => { if (e.key === 'Enter') go(); };
     }
     renderTenseCard(host);
+    renderPrepCard(host);
     let card = $('qSentCard');
     if (!card) {
       host.insertAdjacentHTML('beforeend', `<div id="qSentCard" class="bg-white border border-slate-200 rounded-xl p-4 mt-4">

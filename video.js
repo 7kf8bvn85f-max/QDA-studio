@@ -148,7 +148,7 @@
         <label class="text-[10px] font-semibold text-slate-600 flex items-center gap-1"><input id="vidAutoScroll" type="checkbox" checked> Izlə</label>
         <button type="button" id="vidToDocBtn" class="text-[10px] font-semibold px-2 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200" title="Altyazını Sənədlərə əlavə et (Analiz üçün)">→ Sənəd</button>
       </div>
-      <div class="flex gap-1 mb-1.5"><button type="button" id="vidQBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-amber-300 bg-amber-50 text-amber-800">❓ Yalnız suallar</button><button type="button" id="vidImpBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-rose-300 bg-rose-50 text-rose-800">❗ Əmr cümlələri</button><button type="button" id="vidTenseBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-violet-300 bg-violet-50 text-violet-800">⏱ Zamanlar</button></div>
+      <div class="flex gap-1 mb-1.5"><button type="button" id="vidQBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-amber-300 bg-amber-50 text-amber-800">❓ Yalnız suallar</button><button type="button" id="vidImpBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-rose-300 bg-rose-50 text-rose-800">❗ Əmr cümlələri</button><button type="button" id="vidTenseBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-violet-300 bg-violet-50 text-violet-800">⏱ Zamanlar</button><button type="button" id="vidPrepBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-cyan-300 bg-cyan-50 text-cyan-800">🔤 aus, auf, mit...</button></div>
       <p class="text-[10px] text-slate-400 mb-1.5">Sözə toxunun → hansı cümlələrdə keçir. Vaxta / cümləyə toxunun → video ora keçir.</p>
       <div id="vidCues" class="space-y-1 max-h-[55vh] overflow-y-auto scroll-thin"></div>
     </div>
@@ -296,7 +296,7 @@
 
   // ---------- Altyazı siyahısı ----------
   const cueBtns = (t) => `<div data-cue-kn class="flex flex-wrap gap-1 mt-1">${knownBtnHtml(t)}${window.qdaUnknown ? window.qdaUnknown.btn(t) + window.qdaUnknown.explainBtn(t) : ''}</div>`;
-  let qOnly = false, impOnly = false, tMode = '';
+  let qOnly = false, impOnly = false, tMode = '', pMode = '';
   // Altyazını tam cümlələrə yığ (bir cümlə bir neçə altyazı sətrinə bölünə bilər) və sualları tap
   const END_RE = /[.!?…？]["»”')\]]*$/;
   function questionSentences() {
@@ -349,14 +349,40 @@
       </div>`).join('');
     return all.length;
   }
+  function renderPreps(q) {
+    const P = window.qdaPrep;
+    if (!P) return;
+    const sents = (window.qdaJoinCues ? window.qdaJoinCues(cues) : []).map(x => ({ ...x, hits: P.find(x.text) })).filter(x => x.hits.length);
+    const cnt = new Map();
+    sents.forEach(x => [...new Set(x.hits.map(h => h.w))].forEach(w => cnt.set(w, (cnt.get(w) || 0) + 1)));
+    if (pMode !== '*' && !cnt.has(pMode)) pMode = '*';
+    const list = sents.filter(x => (pMode === '*' || x.hits.some(h => h.w === pMode)) && (!q || x.text.toLowerCase().includes(q)));
+    const chip = (k, label, n) => `<button type="button" data-prep="${k}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border" style="${pMode === k ? 'background:#0891b2;color:#fff;border-color:#0891b2' : 'background:#fff;color:#0e7490;border-color:#67e8f9'}">${label} <span style="opacity:.7">${n}</span></button>`;
+    $('vidCues').innerHTML = `<div class="bg-cyan-50 border border-cyan-200 rounded-lg px-2 py-1.5">
+        <p class="text-[11px] font-semibold text-cyan-800 mb-1">🔤 Alman sözönüləri və ayrılan fel hissələri (aus, auf, an, mit...). Seçin:</p>
+        <div class="flex flex-wrap gap-1">${chip('*', 'Hamısı', sents.length)}${[...cnt.entries()].sort((a, b) => b[1] - a[1]).map(([w, n]) => chip(w, w, n)).join('')}</div>
+        ${pMode !== '*' ? `<div class="mt-1.5 text-[11.5px] text-slate-700 bg-white rounded-md p-1.5 border border-cyan-100">${P.infoHtml(pMode)}</div>` : ''}
+      </div>` +
+      (list.length ? list.map(x => {
+        const hs = x.hits.filter(h => pMode === '*' || h.w === pMode);
+        const words = hs.map(h => h.w);
+        return `
+      <div class="vid-cue" data-cue="${x.i}" data-qtext="${escapeHtml(x.text)}" style="content-visibility:visible">
+        <span class="vt">▶ ${fmt(cues[x.i].s)}</span><div class="flex-1 min-w-0"><p>${wrapWordsForTap(escapeHtml(x.text)).replace(/<span class="tap-word" data-tap-word="([^"]+)">/g, (m, w) => words.includes(w.toLowerCase()) ? `<span class="tap-word" style="background:#cffafe;color:#155e75;font-weight:700;border-radius:3px" data-tap-word="${w}">` : m)}</p>
+        <p class="text-[10.5px] text-cyan-700 mt-0.5">${hs.map(h => escapeHtml(h.note)).join(' · ')}</p>
+        <div data-q-trbox class="hidden"><p data-q-tr class="text-[12px] text-emerald-800 mt-0.5"></p>${cueBtns(x.text)}</div></div><button type="button" data-q-trbtn class="shrink-0 self-start text-[10px] font-semibold px-1.5 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
+      </div>`; }).join('') : '<p class="text-xs text-slate-400 text-center py-4">Alman cümləsində sözönü tapılmadı.</p>');
+  }
   function renderTenses(q) {
     const all = (window.qdaJoinCues ? window.qdaJoinCues(cues) : cues.map((c, i) => ({ text: c.t, i }))).map(x => ({ ...x, tense: window.qdaTense?.(x.text) })).filter(x => x.tense);
     const cnt = { past: 0, present: 0, future: 0 };
-    all.forEach(x => cnt[x.tense.t]++);
-    const list = all.filter(x => x.tense.t === tMode && (!q || x.text.toLowerCase().includes(q)));
+    const dcnt = {};
+    all.forEach(x => { cnt[x.tense.t]++; if (x.tense.de) dcnt[x.tense.de] = (dcnt[x.tense.de] || 0) + 1; });
+    const list = all.filter(x => (tMode.startsWith('de:') ? x.tense.de === tMode.slice(3) : x.tense.t === tMode) && (!q || x.text.toLowerCase().includes(q)));
     $('vidCues').innerHTML = `<div class="bg-violet-50 border border-violet-200 rounded-lg px-2 py-1.5">
         <p class="text-[11px] font-semibold text-violet-800 mb-1">⏱ Zamana görə seçin (təxmini təhlil):</p>
-        <div class="flex flex-wrap gap-1">${['past', 'present', 'future'].map(k => window.qdaTenseChip(k, cnt[k], tMode === k)).join('')}</div></div>` +
+        <div class="flex flex-wrap gap-1">${['past', 'present', 'future'].map(k => window.qdaTenseChip(k, cnt[k], tMode === k)).join('')}</div>
+        ${Object.keys(dcnt).length ? `<p class="text-[10.5px] font-semibold text-violet-700 mt-1.5 mb-0.5">🇩🇪 Alman dilinin 6 zamanı:</p><div class="flex flex-wrap gap-1">${window.qdaDeTenses.map(k => window.qdaDeTenseChip(k, dcnt[k] || 0, tMode === 'de:' + k)).join('')}</div>` : ''}</div>` +
       (list.length ? list.map(x => `
       <div class="vid-cue" data-cue="${x.i}" data-qtext="${escapeHtml(x.text)}" style="content-visibility:visible">
         <span class="vt">▶ ${fmt(cues[x.i].s)}</span><div class="flex-1 min-w-0"><p>${wrapWordsForTap(escapeHtml(x.text))}</p><p class="text-[10px] text-violet-600 mt-0.5">${escapeHtml(x.tense.d)}</p><div data-q-trbox class="hidden"><p data-q-tr class="text-[12px] text-emerald-800 mt-0.5"></p>${cueBtns(x.text)}</div></div><button type="button" data-q-trbtn class="shrink-0 self-start text-[10px] font-semibold px-1.5 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
@@ -367,6 +393,7 @@
     if (!cues.length) { card.classList.add('hidden'); $('vidNowLine').innerHTML = ''; return; }
     card.classList.remove('hidden');
     const q = ($('vidSearch').value || '').trim().toLowerCase();
+    if (pMode) { renderPreps(q); return; }
     if (tMode) { renderTenses(q); return; }
     if (qOnly || impOnly) { renderQuestions(q); return; }
     $('vidCues').innerHTML = cues.map((c, i) => (q && !c.t.toLowerCase().includes(q)) ? '' : `
@@ -644,32 +671,28 @@
     }
   };
   $('vidSearch').oninput = () => renderCues();
-  const tenseBtn = () => {
-    $('vidTenseBtn').className = `text-[11px] font-bold px-2 py-1 rounded-full border ${tMode ? 'bg-violet-600 text-white border-violet-600' : 'border-violet-300 bg-violet-50 text-violet-800'}`;
-    $('vidTenseBtn').textContent = tMode ? '⏱ Zaman — hamısını göstər' : '⏱ Zamanlar';
+  // Rejimlər: suallar / əmr / zamanlar / sözönülər — eyni anda biri
+  const MODES = {
+    q: ['vidQBtn', '❓ Yalnız suallar', '❓ Suallar — hamısını göstər', '#f59e0b'],
+    imp: ['vidImpBtn', '❗ Əmr cümlələri', '❗ Əmr — hamısını göstər', '#f43f5e'],
+    tense: ['vidTenseBtn', '⏱ Zamanlar', '⏱ Zaman — hamısını göstər', '#7c3aed'],
+    prep: ['vidPrepBtn', '🔤 aus, auf, mit...', '🔤 Sözönülər — hamısını göstər', '#0891b2']
   };
-  const resetQ = () => { qOnly = false; $('vidQBtn').className = 'text-[11px] font-bold px-2 py-1 rounded-full border border-amber-300 bg-amber-50 text-amber-800'; $('vidQBtn').textContent = '❓ Yalnız suallar'; };
-  const modeBtns = () => {
-    $('vidImpBtn').className = `text-[11px] font-bold px-2 py-1 rounded-full border ${impOnly ? 'bg-rose-500 text-white border-rose-500' : 'border-rose-300 bg-rose-50 text-rose-800'}`;
-    $('vidImpBtn').textContent = impOnly ? '❗ Əmr — hamısını göstər' : '❗ Əmr cümlələri';
-  };
-  $('vidTenseBtn').onclick = () => {
-    tMode = tMode ? '' : 'past';
-    if (tMode) { impOnly = false; modeBtns(); resetQ(); }
-    tenseBtn(); renderCues();
-  };
-  $('vidImpBtn').onclick = () => {
-    impOnly = !impOnly; tMode = ''; tenseBtn();
-    if (impOnly && qOnly) { qOnly = false; $('vidQBtn').className = 'text-[11px] font-bold px-2 py-1 rounded-full border border-amber-300 bg-amber-50 text-amber-800'; $('vidQBtn').textContent = '❓ Yalnız suallar'; }
-    modeBtns(); renderCues();
-  };
-  $('vidQBtn').onclick = () => {
-    qOnly = !qOnly; qWord = ''; impOnly = false; modeBtns(); tMode = ''; tenseBtn();
-    const n = qOnly ? questionSentences().length : 0;
-    $('vidQBtn').className = `text-[11px] font-bold px-2 py-1 rounded-full border ${qOnly ? 'bg-amber-500 text-white border-amber-500' : 'border-amber-300 bg-amber-50 text-amber-800'}`;
-    $('vidQBtn').textContent = qOnly ? `❓ Suallar: ${n} — hamısını göstər` : '❓ Yalnız suallar';
+  let curMode = '';
+  function setMode(m) {
+    curMode = curMode === m ? '' : m;
+    qOnly = curMode === 'q'; impOnly = curMode === 'imp'; qWord = '';
+    tMode = curMode === 'tense' ? (tMode || 'past') : '';
+    pMode = curMode === 'prep' ? (pMode || '*') : '';
+    Object.entries(MODES).forEach(([k, [id, off, on, col]]) => {
+      const b = $(id); if (!b) return;
+      const act = k === curMode;
+      b.textContent = act ? on : off;
+      b.style.cssText = act ? `background:${col};color:#fff;border-color:${col}` : '';
+    });
     renderCues();
-  };
+  }
+  Object.entries(MODES).forEach(([k, [id]]) => { const b = $(id); if (b) b.onclick = () => setMode(k); });
   $('vidExplainBtn').onclick = () => {
     const t = ($('vidSearch').value || '').trim();
     if (!t) { showToast('Axtarış xanasına söz yazın, sonra ℹ️ basın'); $('vidSearch').focus(); return; }
@@ -732,6 +755,8 @@
 
   // Altyazı siyahısında toxunuş
   $('vidCues').onclick = async (e) => {
+    const pz = e.target.closest('[data-prep]');
+    if (pz) { pMode = pz.dataset.prep; renderCues(); return; }
     const tz = e.target.closest('[data-tense]');
     if (tz) { tMode = tz.dataset.tense; renderCues(); return; }
     const qw = e.target.closest('[data-qw]');
