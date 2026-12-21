@@ -148,7 +148,7 @@
         <label class="text-[10px] font-semibold text-slate-600 flex items-center gap-1"><input id="vidAutoScroll" type="checkbox" checked> Izlə</label>
         <button type="button" id="vidToDocBtn" class="text-[10px] font-semibold px-2 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200" title="Altyazını Sənədlərə əlavə et (Analiz üçün)">→ Sənəd</button>
       </div>
-      <div class="flex gap-1 mb-1.5"><button type="button" id="vidQBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-amber-300 bg-amber-50 text-amber-800">❓ Yalnız suallar</button></div>
+      <div class="flex gap-1 mb-1.5"><button type="button" id="vidQBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-amber-300 bg-amber-50 text-amber-800">❓ Yalnız suallar</button><button type="button" id="vidImpBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-rose-300 bg-rose-50 text-rose-800">❗ Əmr cümlələri</button></div>
       <p class="text-[10px] text-slate-400 mb-1.5">Sözə toxunun → hansı cümlələrdə keçir. Vaxta / cümləyə toxunun → video ora keçir.</p>
       <div id="vidCues" class="space-y-1 max-h-[55vh] overflow-y-auto scroll-thin"></div>
     </div>
@@ -296,11 +296,11 @@
 
   // ---------- Altyazı siyahısı ----------
   const cueBtns = (t) => `<div data-cue-kn class="flex flex-wrap gap-1 mt-1">${knownBtnHtml(t)}${window.qdaUnknown ? window.qdaUnknown.btn(t) + window.qdaUnknown.explainBtn(t) : ''}</div>`;
-  let qOnly = false;
+  let qOnly = false, impOnly = false;
   // Altyazını tam cümlələrə yığ (bir cümlə bir neçə altyazı sətrinə bölünə bilər) və sualları tap
   const END_RE = /[.!?…？]["»”')\]]*$/;
   function questionSentences() {
-    if (window.qdaJoinCues) return window.qdaJoinCues(cues).filter(x => window.qdaIsQuestion(x.text));
+    if (window.qdaJoinCues) return window.qdaJoinCues(cues).filter(x => impOnly ? window.qdaSentType(x.text) === 'imperative' : window.qdaIsQuestion(x.text));
     const out = [];
     let buf = '', start = -1, end = -1;
     const flush = () => {
@@ -332,6 +332,13 @@
     if (qWord && !counts.has(qWord)) qWord = '';
     const list = all.filter(x => (!q || x.text.toLowerCase().includes(q)) && (!qWord || (qWord === '?' ? x.mark : x.words.includes(qWord))));
     const chip = (k, label, n) => `<button type="button" data-qw="${escapeHtml(k)}" class="text-[11px] font-semibold px-2 py-0.5 rounded-full border ${qWord === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-amber-800 border-amber-300'}">${label} <span class="opacity-70">${n}</span></button>`;
+    if (impOnly) {
+      $('vidCues').innerHTML = `<p class="text-[11px] font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1.5">❗ ${list.length} əmr cümləsi (komm, geh, warte, sag mir... / go, wait... / иди, скажи...)</p>` + list.map(x => `
+      <div class="vid-cue" data-cue="${x.i}" data-qtext="${escapeHtml(x.text)}" style="content-visibility:visible">
+        <span class="vt">▶ ${fmt(cues[x.i].s)}</span><div class="flex-1 min-w-0"><p>${wrapWordsForTap(escapeHtml(x.text))}</p><div data-q-trbox class="hidden"><p data-q-tr class="text-[12px] text-emerald-800 mt-0.5"></p>${cueBtns(x.text)}</div></div><button type="button" data-q-trbtn class="shrink-0 self-start text-[10px] font-semibold px-1.5 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
+      </div>`).join('');
+      return list.length;
+    }
     $('vidCues').innerHTML = `<div class="bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
         <p class="text-[11px] font-semibold text-amber-800 mb-1">❓ ${all.length} sual cümləsi (işarəli və sual sözlü). Sual sözünə görə seçin:</p>
         <div class="flex flex-wrap gap-1">${chip('', 'Hamısı', all.length)}${counts.has('?') ? chip('?', '„?” işarəli', counts.get('?')) : ''}${[...counts.entries()].filter(([k]) => k !== '?').sort((a, b) => b[1] - a[1]).map(([k, n]) => chip(k, k, n)).join('')}</div>
@@ -347,7 +354,7 @@
     if (!cues.length) { card.classList.add('hidden'); $('vidNowLine').innerHTML = ''; return; }
     card.classList.remove('hidden');
     const q = ($('vidSearch').value || '').trim().toLowerCase();
-    if (qOnly) { renderQuestions(q); return; }
+    if (qOnly || impOnly) { renderQuestions(q); return; }
     $('vidCues').innerHTML = cues.map((c, i) => (q && !c.t.toLowerCase().includes(q)) ? '' : `
       <div class="vid-cue ${i === activeIdx ? 'active' : ''}" data-cue="${i}">
         <span class="vt">▶ ${fmt(c.s)}</span><div class="flex-1 min-w-0"><p>${wrapWordsForTap(escapeHtml(c.t))}</p><div data-cue-trbox class="${c.tr && c.trOpen ? '' : 'hidden'}"><p data-cue-tr class="text-[12px] text-emerald-800 mt-0.5">${escapeHtml(c.tr || '')}</p>${c.tr && c.trOpen ? cueBtns(c.t) : ''}</div></div><button type="button" data-cue-trbtn class="shrink-0 self-start text-[10px] font-semibold px-1.5 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
@@ -623,8 +630,17 @@
     }
   };
   $('vidSearch').oninput = () => renderCues();
+  const modeBtns = () => {
+    $('vidImpBtn').className = `text-[11px] font-bold px-2 py-1 rounded-full border ${impOnly ? 'bg-rose-500 text-white border-rose-500' : 'border-rose-300 bg-rose-50 text-rose-800'}`;
+    $('vidImpBtn').textContent = impOnly ? '❗ Əmr — hamısını göstər' : '❗ Əmr cümlələri';
+  };
+  $('vidImpBtn').onclick = () => {
+    impOnly = !impOnly;
+    if (impOnly && qOnly) { qOnly = false; $('vidQBtn').className = 'text-[11px] font-bold px-2 py-1 rounded-full border border-amber-300 bg-amber-50 text-amber-800'; $('vidQBtn').textContent = '❓ Yalnız suallar'; }
+    modeBtns(); renderCues();
+  };
   $('vidQBtn').onclick = () => {
-    qOnly = !qOnly; qWord = '';
+    qOnly = !qOnly; qWord = ''; impOnly = false; modeBtns();
     const n = qOnly ? questionSentences().length : 0;
     $('vidQBtn').className = `text-[11px] font-bold px-2 py-1 rounded-full border ${qOnly ? 'bg-amber-500 text-white border-amber-500' : 'border-amber-300 bg-amber-50 text-amber-800'}`;
     $('vidQBtn').textContent = qOnly ? `❓ Suallar: ${n} — hamısını göstər` : '❓ Yalnız suallar';

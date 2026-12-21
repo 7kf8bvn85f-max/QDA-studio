@@ -109,12 +109,31 @@
     });
     return found;
   }
-  function isQuestion(s) {
+  // ===== Cümlə növünün təhlili: sual / əmr / nida / nəqli =====
+  const PRON = 'ich|du|er|sie|es|wir|ihr|man|jemand|das|dies|i|you|he|she|it|we|they|there|this|that';
+  const DE_V1 = new RegExp(`^(bist|bin|ist|sind|seid|hast|habe|hat|haben|habt|kannst|kann|können|könnt|könnte|könntest|könnten|willst|will|wollen|wollt|möchtest|möchte|möchten|musst|muss|müssen|sollst|soll|sollen|darf|darfst|dürfen|wirst|wird|werden|würdest|würde|würden|warst|war|waren|hattest|hatte|hatten|gibt|geht|kommst|kommt|weißt|weiß|wisst|magst|mag|kennst|kennt|siehst|sieht|hörst|glaubst|meinst|verstehst|brauchst|machst|macht|gehst|fährst|wohnst|arbeitest|spricht|sprichst|heißt|gefällt|hilfst|liebst|hast|tust|isst|trinkst|spielst|lernst|denkst|findest|sagst|nimmst|bleibst|darf)\\s+(?:${PRON})\\b`, 'i');
+  const EN_V1 = new RegExp(`^(do|does|did|is|are|am|was|were|can|could|will|would|should|shall|may|might|must|have|has|had|don't|doesn't|didn't|isn't|aren't|won't|can't|couldn't|wouldn't|shouldn't)\\s+(?:${PRON}|the|a|an|your|my|his|her|our|their)\\b`, 'i');
+  const IMP_DE = /^(komm|kommt|geh|geht|sag|sagt|hör|hört|schau|schaut|guck|warte|wartet|lass|lasst|mach|macht|gib|gebt|nimm|nehmt|sieh|seht|bleib|bleibt|hilf|helft|setz|steh|ruf|zeig|bring|lies|schreib|sprich|iss|trink|vergiss|pass|beeil|entschuldige|halt|stopp|los|vorsicht|bitte|hör auf|sei|seid|versuch|denk|frag|antworte|öffne|schließ|mach)\b/i;
+  const IMP_DE_SIE = /^\p{L}+en\s+sie\b(?!.*\?)/iu;
+  const IMP_EN = /^(go|come|look|listen|wait|stop|let's|let|please|take|give|tell|help|don't|be|get|keep|try|open|close|sit|stand|run|call|bring|read|write|say|show|leave|hurry|watch|follow|remember|forget|move|put|turn|eat|drink|think|ask|answer|calm|shut|hold|make|do)\b/i;
+  const IMP_RU = /^(иди|идите|пойдём|пойдем|смотри|смотрите|слушай|слушайте|подожди|подождите|давай|давайте|скажи|скажите|дай|дайте|возьми|возьмите|помоги|помогите|стой|стойте|садись|садитесь|пожалуйста|не\s+\p{L}+й|не\s+\p{L}+йте|прекрати|перестань|открой|закрой|позвони|принеси|пиши|читай|говори|отвечай|спроси|беги|молчи|успокойся)(?=[\s,!.]|$)/iu;
+  const IMP_TR = /\b(lütfen|haydi|hadi)\b|^\p{L}+(sana|sene|sın|sin|sun|sün|ınız|iniz|unuz|ünüz)[!.]?$/iu;
+  function sentenceType(s) {
     const t = String(s || '').trim();
-    if (!t) return false;
-    if (/[?？¿]/.test(t)) return true;
-    return questionWords(t).length > 0;
+    if (!t) return 'statement';
+    if (/[?？¿]/.test(t)) return 'question';
+    const low = t.toLowerCase().replace(/^["„«(\-–—\s]+/, '');
+    if (DE_V1.test(low) || EN_V1.test(low) || /(^|\s)ли(\s|$)/.test(low) || /\s(mi|mı|mu|mü|misin|mısın|musun|müsün|miyim|miyiz|misiniz|mısınız)([.!]|$)/.test(low)) return 'question';
+    const bang = /!["»”)]*$/.test(t);
+    if (!bang && questionWords(t).length) return 'question';
+    if (IMP_DE.test(low) || IMP_DE_SIE.test(low) && /!$/.test(t) || IMP_EN.test(low) || IMP_RU.test(low) || IMP_TR.test(low)) return 'imperative';
+    if (/!["»”)]*$/.test(t)) return 'exclamation';
+    return 'statement';
   }
+  const TYPE_AZ = { question: 'Sual cümləsi ❓', imperative: 'Əmr cümləsi ❗', exclamation: 'Nida cümləsi ‼️', statement: 'Nəqli cümlə' };
+  function isQuestion(s) { return sentenceType(s) === 'question'; }
+  window.qdaSentType = sentenceType;
+  window.qdaSentTypeAz = (s) => TYPE_AZ[sentenceType(s)];
   window.qdaQuestionWords = questionWords;
   // Altyazı sətirlərini tam cümlələrə yığ
   const OPEN_END = /(,|;|\b(der|die|das|den|dem|des|ein|eine|einen|einem|zu|mit|von|für|auf|in|an|und|oder|aber|the|a|an|to|of|and|or|but|и|а|но|в|на|с|ve|ile|ama|və|ilə)$)/i;
@@ -335,7 +354,7 @@
       const [src, tg] = pair.split('|');
       const head = `<div class="flex items-start justify-between gap-2"><div>
           <p class="text-lg font-bold text-slate-900 leading-tight">${esc(text)}</p>
-          <p class="text-[11px] text-indigo-700 font-semibold">${isWord ? 'Söz' : (isQuestion(text) ? 'Sual cümləsi ❓' : 'Cümlə / ifadə')} · dil: ${LN[src] || src.toUpperCase()}</p></div></div>
+          <p class="text-[11px] text-indigo-700 font-semibold">${isWord ? 'Söz' : TYPE_AZ[sentenceType(text)]} · dil: ${LN[src] || src.toUpperCase()}</p></div></div>
         <div class="flex flex-wrap gap-1 mt-2">
           ${window.qdaKnown ? window.qdaKnown.btn(text) : ''} ${unkBtn(text)}
           <button type="button" data-qx="speak" class="sl-btn">🔊</button>
