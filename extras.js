@@ -111,7 +111,22 @@
     let lib = [];
     try { lib = JSON.parse(localStorage.getItem('qda_videos_v1') || '[]'); } catch (e) {}
     const out = [];
-    lib.forEach(v => (v.cues || []).forEach(c => { if (isQuestion(c.t)) out.push({ text: c.t, meta: `🎬 ${v.title || 'Video'} · ${Math.floor(c.s / 60)}:${String(Math.floor(c.s % 60)).padStart(2, '0')}` }); }));
+    const tm = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+    lib.forEach(v => {
+      const cues = v.cues || [];
+      let buf = '', st = -1;
+      const flush = () => { const t = buf.trim(); if (t && (/[?？¿]/.test(t) || isQuestion(t))) out.push({ text: t, meta: `🎬 ${v.title || 'Video'} · ${tm(cues[st].s)}` }); buf = ''; st = -1; };
+      cues.forEach((c, i) => {
+        String(c.t).replace(/\s+/g, ' ').trim().split(/(?<=[.!?…？]["»”')\]]*)\s+/).forEach(pt => {
+          if (!pt) return;
+          if (st < 0) st = i;
+          buf += (buf ? ' ' : '') + pt;
+          if (/[.!?…？]["»”')\]]*$/.test(pt)) flush();
+        });
+        if (st >= 0 && i - st >= 3) flush();
+      });
+      flush();
+    });
     return out;
   }
 

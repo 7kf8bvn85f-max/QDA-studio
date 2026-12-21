@@ -296,12 +296,47 @@
   // ---------- Altyazı siyahısı ----------
   const cueBtns = (t) => `<div data-cue-kn class="flex flex-wrap gap-1 mt-1">${knownBtnHtml(t)}${window.qdaUnknown ? window.qdaUnknown.btn(t) + window.qdaUnknown.explainBtn(t) : ''}</div>`;
   let qOnly = false;
+  // Altyazını tam cümlələrə yığ (bir cümlə bir neçə altyazı sətrinə bölünə bilər) və sualları tap
+  const END_RE = /[.!?…？]["»”')\]]*$/;
+  function questionSentences() {
+    const out = [];
+    let buf = '', start = -1, end = -1;
+    const flush = () => {
+      const t = buf.trim();
+      if (t && (/[?？¿]/.test(t) || window.qdaIsQuestion?.(t))) out.push({ text: t, i: start, j: end });
+      buf = ''; start = -1;
+    };
+    cues.forEach((c, i) => {
+      const parts = String(c.t).replace(/\s+/g, ' ').trim().split(/(?<=[.!?…？]["»”')\]]*)\s+/);
+      parts.forEach(pt => {
+        if (!pt) return;
+        if (start < 0) start = i;
+        end = i;
+        buf += (buf ? ' ' : '') + pt;
+        if (END_RE.test(pt)) flush();
+      });
+      // durğu işarəsi olmayan altyazıda çox uzanmasın
+      if (start >= 0 && i - start >= 3) flush();
+    });
+    flush();
+    return out;
+  }
+  function renderQuestions(q) {
+    const list = questionSentences().filter(x => !q || x.text.toLowerCase().includes(q));
+    $('vidCues').innerHTML = `<p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">❓ ${list.length} sual cümləsi tapıldı. ▶ toxunun — video həmin suala keçir.</p>` +
+      list.map(x => `
+      <div class="vid-cue" data-cue="${x.i}" data-qtext="${escapeHtml(x.text)}" style="content-visibility:visible">
+        <span class="vt">▶ ${fmt(cues[x.i].s)}</span><div class="flex-1 min-w-0"><p>${wrapWordsForTap(escapeHtml(x.text))}</p><div data-q-trbox class="hidden"><p data-q-tr class="text-[12px] text-emerald-800 mt-0.5"></p>${cueBtns(x.text)}</div></div><button type="button" data-q-trbtn class="shrink-0 self-start text-[10px] font-semibold px-1.5 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
+      </div>`).join('');
+    return list.length;
+  }
   function renderCues() {
     const card = $('vidCuesCard');
     if (!cues.length) { card.classList.add('hidden'); $('vidNowLine').innerHTML = ''; return; }
     card.classList.remove('hidden');
     const q = ($('vidSearch').value || '').trim().toLowerCase();
-    $('vidCues').innerHTML = cues.map((c, i) => ((q && !c.t.toLowerCase().includes(q)) || (qOnly && !window.qdaIsQuestion?.(c.t))) ? '' : `
+    if (qOnly) { renderQuestions(q); return; }
+    $('vidCues').innerHTML = cues.map((c, i) => (q && !c.t.toLowerCase().includes(q)) ? '' : `
       <div class="vid-cue ${i === activeIdx ? 'active' : ''}" data-cue="${i}">
         <span class="vt">▶ ${fmt(c.s)}</span><div class="flex-1 min-w-0"><p>${wrapWordsForTap(escapeHtml(c.t))}</p><div data-cue-trbox class="${c.tr && c.trOpen ? '' : 'hidden'}"><p data-cue-tr class="text-[12px] text-emerald-800 mt-0.5">${escapeHtml(c.tr || '')}</p>${c.tr && c.trOpen ? cueBtns(c.t) : ''}</div></div><button type="button" data-cue-trbtn class="shrink-0 self-start text-[10px] font-semibold px-1.5 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
       </div>`).join('');
@@ -578,7 +613,7 @@
   $('vidSearch').oninput = () => renderCues();
   $('vidQBtn').onclick = () => {
     qOnly = !qOnly;
-    const n = cues.filter(c => window.qdaIsQuestion?.(c.t)).length;
+    const n = qOnly ? questionSentences().length : 0;
     $('vidQBtn').className = `text-[11px] font-bold px-2 py-1 rounded-full border ${qOnly ? 'bg-amber-500 text-white border-amber-500' : 'border-amber-300 bg-amber-50 text-amber-800'}`;
     $('vidQBtn').textContent = qOnly ? `❓ Suallar: ${n} — hamısını göstər` : '❓ Yalnız suallar';
     renderCues();
@@ -644,10 +679,17 @@
   };
 
   // Altyazı siyahısında toxunuş
-  $('vidCues').onclick = (e) => {
+  $('vidCues').onclick = async (e) => {
     const w = e.target.closest('.tap-word');
     const row = e.target.closest('[data-cue]');
     if (!row) return;
+    if (e.target.closest('[data-q-trbtn]')) {
+      const box = row.querySelector('[data-q-trbox]'), out = row.querySelector('[data-q-tr]');
+      if (!box.classList.contains('hidden') && out.dataset.tp === trPair()) { box.classList.add('hidden'); return; }
+      box.classList.remove('hidden'); out.dataset.tp = trPair(); out.textContent = 'Tərcümə edilir...';
+      out.textContent = (await fetchTranslation(row.dataset.qtext, trPair())) || 'Tərcümə tapılmadı';
+      return;
+    }
     const i = +row.dataset.cue;
     if (e.target.closest('[data-cue-trbtn]')) { translateCue(i, row); return; }
     if (w) { showWord((w.dataset.tapWord || w.textContent).trim(), i); return; }
