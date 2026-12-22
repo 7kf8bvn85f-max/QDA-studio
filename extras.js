@@ -632,6 +632,106 @@
       (Object.keys(dcnt).length ? `<p class="w-full text-[10.5px] font-semibold text-violet-700 mt-1">🇩🇪 Alman dilinin 6 zamanı:</p>${DE_TENSES.map(k => window.qdaDeTenseChip(k, dcnt[k] || 0, tt === 'de:' + k)).join('')}` : '');
     $('tenseBody').innerHTML = listBlock(items.filter(x => tt.startsWith('de:') ? x.tense.de === tt.slice(3) : x.tense.t === tt).map(x => ({ ...x, meta: `${x.meta} · ${x.tense.d}` })), 'Bu zamanda cümlə tapılmadı.');
   }
+
+  // ================= Öyrənmə planı =================
+  const PLAN_KEY = 'qda_plan_v1';
+  const LVL = { a: { n: 'Başlanğıc', wpm: 50, mpw: 1.5 }, b: { n: 'Orta', wpm: 90, mpw: 1.0 }, c: { n: 'Yaxşı', wpm: 140, mpw: 0.6 } };
+  const planPrefs = () => { try { return Object.assign({ min: 20, lvl: 'a', src: 'all' }, JSON.parse(localStorage.getItem(PLAN_KEY) || '{}')); } catch (e) { return { min: 20, lvl: 'a', src: 'all' }; } };
+  const savePlan = (o) => localStorage.setItem(PLAN_KEY, JSON.stringify(Object.assign(planPrefs(), o)));
+  function planSources() {
+    const out = [];
+    state.docs.forEach(d => out.push({ id: 'doc:' + d.id, name: '📄 ' + d.name, text: () => d.pages.map(p => p.text).join('\n') }));
+    let lib = []; try { lib = JSON.parse(localStorage.getItem('qda_videos_v1') || '[]'); } catch (e) {}
+    lib.filter(v => (v.cues || []).length).forEach(v => out.push({ id: 'vid:' + v.id, name: '🎬 ' + (v.title || 'Video'), text: () => v.cues.map(c => c.t).join('\n') }));
+    const cv = window.__qdaVideo && window.__qdaVideo.cur;
+    if (cv && (cv.cues || []).length && !out.some(o => o.id === 'vid:' + cv.id)) out.push({ id: 'vid:' + cv.id, name: '🎬 ' + (cv.title || 'Video'), text: () => cv.cues.map(c => c.t).join('\n') });
+    return out;
+  }
+  function planCalc(text, min, lvl) {
+    const L = LVL[lvl] || LVL.a;
+    const toks = String(text).toLowerCase().match(/\p{L}{2,}/gu) || [];
+    const uniq = new Set(toks);
+    const kn = window.qdaKnown ? [...uniq].filter(w => window.qdaKnown.has(w)).length : 0;
+    const neu = uniq.size - kn;
+    const sents = splitIntoSentences(String(text)).length;
+    const readMin = toks.length / L.wpm * 2;          // 2 dəfə oxu/dinlə
+    const wordMin = neu * L.mpw;                       // yeni söz + təkrarlar
+    const total = Math.max(1, Math.round(readMin + wordMin));
+    const days = Math.max(1, Math.ceil(total / min));
+    return { toks: toks.length, uniq: uniq.size, kn, neu, sents, readMin: Math.round(readMin), wordMin: Math.round(wordMin), total, days,
+      wPerDay: Math.ceil(neu / days), tPerDay: Math.ceil(toks.length / days), sPerDay: Math.ceil(sents / days) };
+  }
+  const durAz = (d) => d < 7 ? `${d} gün` : d < 60 ? `${Math.round(d / 7 * 10) / 10} həftə` : `${Math.round(d / 30 * 10) / 10} ay`;
+  const hrs = (m) => m < 60 ? `${m} dəq` : `${Math.floor(m / 60)} saat ${m % 60 ? (m % 60) + ' dəq' : ''}`;
+  function planHtml(fixedSrc) {
+    const pr = planPrefs();
+    const srcs = planSources();
+    let src = fixedSrc || pr.src;
+    let text, label;
+    if (src === 'all' || !srcs.some(o => o.id === src)) { src = fixedSrc && srcs.some(o => o.id === fixedSrc) ? fixedSrc : 'all'; }
+    if (src === 'all') { text = srcs.map(o => o.text()).join('\n'); label = 'Bütün sənəd və videolar'; }
+    else { const o = srcs.find(x => x.id === src); text = o.text(); label = o.name; }
+    if (!String(text).trim()) return `<p class="text-sm text-slate-500 py-2">Əvvəl sənəd və ya altyazı yükləyin.</p>`;
+    const r = planCalc(text, pr.min, pr.lvl);
+    const ed = new Date(Date.now() + r.days * 864e5);
+    const end = `${ed.getDate()} ${['yanvar','fevral','mart','aprel','may','iyun','iyul','avqust','sentyabr','oktyabr','noyabr','dekabr'][ed.getMonth()]} ${ed.getFullYear()}`;
+    const chip = (attr, v, on, t) => `<button type="button" ${attr}="${v}" class="text-[11px] font-bold px-2 py-1 rounded-full border" style="${on ? 'background:#4f46e5;color:#fff;border-color:#4f46e5' : 'background:#fff;color:#334155;border-color:#cbd5e1'}">${t}</button>`;
+    const cmp = [10, 15, 20, 30, 45, 60, 90].map(m => { const d = Math.max(1, Math.ceil(r.total / m)); return `<tr style="${m === pr.min ? 'background:#eef2ff;font-weight:700' : ''}"><td class="py-1 px-2">${m} dəq/gün</td><td class="py-1 px-2">${durAz(d)}</td><td class="py-1 px-2 text-slate-500">${d} gün</td></tr>`; }).join('');
+    return `<div data-plan-root data-fixed="${fixedSrc || ''}">
+      ${fixedSrc ? `<p class="text-[11px] text-slate-500 mb-2">${esc(label)}</p>` : `<select data-plan-src class="w-full text-xs px-2 py-1.5 mb-2 rounded-lg border border-slate-200 bg-white">
+        <option value="all" ${src === 'all' ? 'selected' : ''}>Bütün sənəd və videolar</option>${srcs.map(o => `<option value="${esc(o.id)}" ${o.id === src ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`}
+      <p class="text-[11px] font-semibold text-slate-600 mb-1">Gündə nə qədər vaxt ayırırsınız?</p>
+      <div class="flex flex-wrap gap-1 mb-2">${[10, 15, 20, 30, 45, 60, 90].map(m => chip('data-plan-min', m, m === pr.min, m + ' dəq')).join('')}</div>
+      <p class="text-[11px] font-semibold text-slate-600 mb-1">Səviyyəniz</p>
+      <div class="flex flex-wrap gap-1 mb-3">${Object.keys(LVL).map(k => chip('data-plan-lvl', k, k === pr.lvl, LVL[k].n)).join('')}</div>
+      <div class="rounded-xl p-3 mb-2" style="background:#eef2ff;border:1px solid #c7d2fe">
+        <p class="text-[11px] text-indigo-700">Gündə ${pr.min} dəqiqə ilə</p>
+        <p class="text-2xl font-black text-indigo-900">≈ ${durAz(r.days)}</p>
+        <p class="text-[11px] text-indigo-700">${r.days} gün · bitmə tarixi ≈ ${end} · cəmi ${hrs(r.total)}</p>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5 text-[11px] mb-2">
+        <div class="rounded-lg bg-slate-50 p-2"><b class="text-sm">${r.toks}</b><br>söz (mətndə)</div>
+        <div class="rounded-lg bg-slate-50 p-2"><b class="text-sm">${r.uniq}</b><br>fərqli söz</div>
+        <div class="rounded-lg bg-emerald-50 p-2"><b class="text-sm">${r.kn}</b><br>bildiyiniz</div>
+        <div class="rounded-lg bg-orange-50 p-2"><b class="text-sm">${r.neu}</b><br>öyrəniləcək</div>
+      </div>
+      <p class="text-[11px] font-bold text-slate-700 mb-1">📌 Gündəlik plan</p>
+      <ul class="text-[12px] text-slate-700 mb-2 list-disc pl-5">
+        <li>${r.wPerDay} yeni söz öyrənin (Bilirəm/Bilmirəm ilə işarələyin)</li>
+        <li>${r.sPerDay} cümlə (~${r.tPerDay} söz) oxuyun/dinləyin</li>
+        <li>Vaxt: ~${hrs(r.readMin)} oxu + ~${hrs(r.wordMin)} söz təkrarı (cəmi)</li>
+      </ul>
+      <p class="text-[11px] font-bold text-slate-700 mb-1">⏱ Müqayisə</p>
+      <table class="w-full text-[12px] mb-2">${cmp}</table>
+      <p class="text-[10px] text-slate-400">Təxmini hesab: mətn 2 dəfə oxunur (${LVL[pr.lvl].wpm} söz/dəq), hər yeni söz təkrarlarla birlikdə ~${LVL[pr.lvl].mpw} dəq. Bildiyiniz sözlər çıxılır — nə qədər çox "Bilirəm" desəniz, müddət o qədər qısalır.</p>
+    </div>`;
+  }
+  function bindPlan(box, rerender) {
+    box.onclick = (e) => {
+      const m = e.target.closest('[data-plan-min]'); if (m) { savePlan({ min: +m.dataset.planMin }); rerender(); return; }
+      const l = e.target.closest('[data-plan-lvl]'); if (l) { savePlan({ lvl: l.dataset.planLvl }); rerender(); }
+    };
+    box.onchange = (e) => { if (e.target.matches('[data-plan-src]')) { savePlan({ src: e.target.value }); rerender(); } };
+  }
+  function openPlan(fixedSrc) {
+    const show = () => { openSheet(`<p class="text-base font-bold text-slate-900 mb-1">📅 Öyrənmə planı</p>${planHtml(fixedSrc)}`); bindPlan($('qdaSheetBody'), show); };
+    show();
+  }
+  function renderPlanCard(host) {
+    let card = $('planCard');
+    if (!card) {
+      const after = $('wordExplainCard');
+      const html = `<div id="planCard" class="bg-white border border-indigo-200 rounded-xl p-4 mb-4"><h3 class="text-sm font-bold text-slate-900">📅 Öyrənmə planı</h3>
+        <p class="text-[11px] text-slate-500 mb-2">Gündə ayırdığınız vaxta görə mətni neçə gün/həftə/aya öyrənəcəyinizi hesablayır</p><div id="planBody"></div></div>`;
+      if (after) after.insertAdjacentHTML('afterend', html); else host.insertAdjacentHTML('afterbegin', html);
+      card = $('planCard');
+    }
+    const body = $('planBody');
+    const re = () => { body.innerHTML = planHtml(''); };
+    re(); bindPlan(body, re);
+  }
+  window.qdaPlan = { open: openPlan, calc: planCalc };
+
   function renderAnalysisCards() {
     const host = $('tab-analysis');
     if (!host) return;
@@ -646,6 +746,7 @@
       $('wordExplainBtn').onclick = go;
       $('wordExplainInput').onkeydown = (e) => { if (e.key === 'Enter') go(); };
     }
+    renderPlanCard(host);
     renderTenseCard(host);
     renderPrepCard(host);
     let card = $('qSentCard');
@@ -683,7 +784,8 @@
   function addDocQButton() {
     const anchor = $('docLangPair') || $('tapTranslateToggle')?.closest('label');
     if (!anchor || $('docQBtn')) return;
-    anchor.insertAdjacentHTML('afterend', `<button type="button" id="docQBtn" class="px-2 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-[11px] font-bold">❓ Suallar</button>`);
+    anchor.insertAdjacentHTML('afterend', `<button type="button" id="docQBtn" class="px-2 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-[11px] font-bold">❓ Suallar</button><button type="button" id="docPlanBtn" class="px-2 py-1 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-800 text-[11px] font-bold">📅 Plan</button>`);
+    $('docPlanBtn').onclick = () => { if (!state.docs.some(d => d.id === state.activeDocId)) { showToast('Əvvəl sənəd açın'); return; } openPlan('doc:' + state.activeDocId); };
     $('docQBtn').onclick = () => {
       const doc = state.docs.find(d => d.id === state.activeDocId);
       if (!doc) { showToast('Əvvəl sənəd açın'); return; }

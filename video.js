@@ -148,7 +148,7 @@
         <label class="text-[10px] font-semibold text-slate-600 flex items-center gap-1"><input id="vidAutoScroll" type="checkbox" checked> Izlə</label>
         <button type="button" id="vidToDocBtn" class="text-[10px] font-semibold px-2 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200" title="Altyazını Sənədlərə əlavə et (Analiz üçün)">→ Sənəd</button>
       </div>
-      <div class="flex gap-1 mb-1.5"><button type="button" id="vidQBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-amber-300 bg-amber-50 text-amber-800">❓ Yalnız suallar</button><button type="button" id="vidImpBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-rose-300 bg-rose-50 text-rose-800">❗ Əmr cümlələri</button><button type="button" id="vidTenseBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-violet-300 bg-violet-50 text-violet-800">⏱ Zamanlar</button><button type="button" id="vidPrepBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-cyan-300 bg-cyan-50 text-cyan-800">🔤 aus, auf, mit...</button></div>
+      <div class="flex flex-wrap gap-1 mb-1.5"><button type="button" id="vidQBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-amber-300 bg-amber-50 text-amber-800">❓ Yalnız suallar</button><button type="button" id="vidImpBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-rose-300 bg-rose-50 text-rose-800">❗ Əmr cümlələri</button><button type="button" id="vidTenseBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-violet-300 bg-violet-50 text-violet-800">⏱ Zamanlar</button><button type="button" id="vidPrepBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-cyan-300 bg-cyan-50 text-cyan-800">🔤 aus, auf, mit...</button><button type="button" id="vidPlanBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-indigo-300 bg-indigo-50 text-indigo-800">📅 Plan</button></div>
       <p class="text-[10px] text-slate-400 mb-1.5">Sözə toxunun → hansı cümlələrdə keçir. Vaxta / cümləyə toxunun → video ora keçir.</p>
       <div id="vidCues" class="space-y-1 max-h-[55vh] overflow-y-auto scroll-thin"></div>
     </div>
@@ -693,6 +693,10 @@
     renderCues();
   }
   Object.entries(MODES).forEach(([k, [id]]) => { const b = $(id); if (b) b.onclick = () => setMode(k); });
+  $('vidPlanBtn').onclick = () => {
+    if (!cur || !cues.length) { showToast('Əvvəl altyazı yükləyin'); return; }
+    window.qdaPlan?.open('vid:' + cur.id);
+  };
   $('vidExplainBtn').onclick = () => {
     const t = ($('vidSearch').value || '').trim();
     if (!t) { showToast('Axtarış xanasına söz yazın, sonra ℹ️ basın'); $('vidSearch').focus(); return; }
