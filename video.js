@@ -148,7 +148,8 @@
         <label class="text-[10px] font-semibold text-slate-600 flex items-center gap-1"><input id="vidAutoScroll" type="checkbox" checked> Izlə</label>
         <button type="button" id="vidToDocBtn" class="text-[10px] font-semibold px-2 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200" title="Altyazını Sənədlərə əlavə et (Analiz üçün)">→ Sənəd</button>
       </div>
-      <div class="flex flex-wrap gap-1 mb-1.5"><button type="button" id="vidQBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-amber-300 bg-amber-50 text-amber-800">❓ Yalnız suallar</button><button type="button" id="vidImpBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-rose-300 bg-rose-50 text-rose-800">❗ Əmr cümlələri</button><button type="button" id="vidTenseBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-violet-300 bg-violet-50 text-violet-800">⏱ Zamanlar</button><button type="button" id="vidPrepBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-cyan-300 bg-cyan-50 text-cyan-800">🔤 aus, auf, mit...</button><button type="button" id="vidPlanBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-indigo-300 bg-indigo-50 text-indigo-800">📅 Plan</button><button type="button" id="vidModalBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-pink-300 bg-pink-50 text-pink-800">💪 Modal fellər</button><button type="button" id="vidFreqBtn" class="text-[11px] font-bold px-2 py-1 rounded-full border border-yellow-300 bg-yellow-50 text-yellow-800">⭐ Vacib sözlər</button><button type="button" data-lv-gender class="text-[11px] font-bold px-2 py-1 rounded-full border border-slate-300 bg-white text-slate-700">🎨 der/die/das</button></div>
+      <div class="mb-1.5"><button type="button" id="vidToolsBtn" class="text-[11px] font-bold px-2.5 py-1 rounded-full border border-indigo-300 bg-indigo-50 text-indigo-800">🧩 Təhlil ▾</button>
+      <div id="vidTools" class="hidden grid grid-cols-2 gap-1 mt-1.5 p-1.5 rounded-lg bg-slate-50 border border-slate-200"><button type="button" id="vidQBtn" class="w-full text-left text-[11px] font-bold px-2 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800">❓ Yalnız suallar</button><button type="button" id="vidImpBtn" class="w-full text-left text-[11px] font-bold px-2 py-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-800">❗ Əmr cümlələri</button><button type="button" id="vidTenseBtn" class="w-full text-left text-[11px] font-bold px-2 py-1.5 rounded-lg border border-violet-300 bg-violet-50 text-violet-800">⏱ Zamanlar</button><button type="button" id="vidPrepBtn" class="w-full text-left text-[11px] font-bold px-2 py-1.5 rounded-lg border border-cyan-300 bg-cyan-50 text-cyan-800">🔤 aus, auf, mit...</button><button type="button" id="vidPlanBtn" class="w-full text-left text-[11px] font-bold px-2 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-800">📅 Plan</button><button type="button" id="vidModalBtn" class="w-full text-left text-[11px] font-bold px-2 py-1.5 rounded-lg border border-pink-300 bg-pink-50 text-pink-800">💪 Modal fellər</button><button type="button" id="vidFreqBtn" class="w-full text-left text-[11px] font-bold px-2 py-1.5 rounded-lg border border-yellow-300 bg-yellow-50 text-yellow-800">⭐ Vacib sözlər</button><button type="button" data-lv-gender class="w-full text-left text-[11px] font-bold px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700">🎨 der/die/das</button></div></div>
       <p class="text-[10px] text-slate-400 mb-1.5">Sözə toxunun → hansı cümlələrdə keçir. Vaxta / cümləyə toxunun → video ora keçir.</p>
       <div id="vidCues" class="space-y-1 max-h-[55vh] overflow-y-auto scroll-thin"></div>
     </div>
@@ -717,9 +718,13 @@
       b.textContent = act ? on : off;
       b.style.cssText = act ? `background:${col};color:#fff;border-color:${col}` : '';
     });
+    const tb = $('vidToolsBtn');
+    if (tb) { tb.textContent = curMode ? '🧩 ' + MODES[curMode][1] + ' ▾' : '🧩 Təhlil ▾'; tb.style.cssText = curMode ? `background:${MODES[curMode][3]};color:#fff;border-color:${MODES[curMode][3]}` : ''; }
     renderCues();
   }
   Object.entries(MODES).forEach(([k, [id]]) => { const b = $(id); if (b) b.onclick = () => setMode(k); });
+  $('vidToolsBtn').onclick = () => $('vidTools').classList.toggle('hidden');
+  $('vidTools').addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(() => $('vidTools').classList.add('hidden'), 0); });
   $('vidPlanBtn').onclick = () => {
     if (!cur || !cues.length) { showToast('Əvvəl altyazı yükləyin'); return; }
     window.qdaPlan?.open('vid:' + cur.id);

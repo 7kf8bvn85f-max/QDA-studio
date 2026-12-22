@@ -26,11 +26,11 @@
   let corpusG = null, corpusSig = '';
   function buildCorpus() {
     let lib = lsGet('qda_videos_v1', []);
-    const sig = (window.state?.docs || []).length + ':' + lib.length + ':' + (window.__qdaVideo?.cues || []).length;
+    const sig = ((typeof state !== "undefined" ? state : {}).docs || []).length + ':' + lib.length + ':' + (window.__qdaVideo?.cues || []).length;
     if (corpusG && sig === corpusSig) return corpusG;
     corpusSig = sig; corpusG = {};
     const texts = [];
-    (window.state?.docs || []).forEach(d => d.pages.forEach(p => texts.push(p.text)));
+    ((typeof state !== "undefined" ? state : {}).docs || []).forEach(d => d.pages.forEach(p => texts.push(p.text)));
     lib.forEach(v => (v.cues || []).forEach(c => texts.push(c.t)));
     (window.__qdaVideo?.cues || []).forEach(c => texts.push(c.t));
     const V = { das: { n: 3 }, die: { f: 1 }, der: { m: 1 }, eine: { f: 2 }, einen: { m: 3 }, keinen: { m: 3 }, keine: { f: 1 }, dem: { m: 1, n: 1 }, des: { m: 1, n: 1 }, ein: { m: 1, n: 1 }, kein: { m: 1, n: 1 } };
@@ -282,7 +282,7 @@
   let D = lsGet(D_KEY, null) || { goalW: 10, goalM: 15, days: {}, last: -1 };
   const saveD = () => lsSet(D_KEY, D);
   const today = () => D.days[day()] || (D.days[day()] = { w: 0, m: 0, done: false });
-  const learnedCount = () => { let k = 0; try { k = JSON.parse(localStorage.getItem('qda_known_words_v1') || '[]').length; } catch (e) {} return k + ((window.state && Array.isArray(state.vocab)) ? state.vocab.length : 0); };
+  const learnedCount = () => { let k = 0; try { k = JSON.parse(localStorage.getItem('qda_known_words_v1') || '[]').length; } catch (e) {} return k + ((typeof state !== "undefined" && Array.isArray(state.vocab)) ? state.vocab.length : 0); };
   const metGoal = (r) => r && (r.w >= D.goalW || r.m >= D.goalM);
   function streak() {
     let n = 0; const d = new Date();
@@ -328,8 +328,8 @@
   function renderDaily(host, id, where) {
     if (!host) return;
     let c = $(id);
-    if (!c) { host.insertAdjacentHTML(where || 'afterbegin', `<div id="${id}" data-lv-daily class="bg-white border border-orange-200 rounded-xl p-3 mb-4 max-w-3xl mx-auto"></div>`); c = $(id); }
-    c.innerHTML = dailyHtml();
+    if (!c) { host.insertAdjacentHTML(where || 'afterbegin', `<div id="${id}" class="bg-white border border-orange-200 rounded-xl p-3 mb-4 max-w-3xl mx-auto"><div data-lv-daily></div></div>`); c = $(id); }
+    c.querySelector('[data-lv-daily]').innerHTML = dailyHtml();
   }
   function updateDailyUI() { document.querySelectorAll('[data-lv-daily]').forEach(c => { if (!c.contains(document.activeElement)) c.innerHTML = dailyHtml(); }); }
   document.addEventListener('change', (e) => {
@@ -480,6 +480,6 @@
   if (typeof origAnalysis === 'function') {
     window.renderAnalysis = renderAnalysis = function () { const r = origAnalysis.apply(this, arguments); try { renderLearnCards(); } catch (e) {} return r; };
   }
-  try { if (window.state?.activeTab === 'analysis') renderLearnCards(); if (window.state?.activeTab === 'known') renderDaily($('tab-known'), 'dailyCardK', 'afterbegin'); } catch (e) {}
+  try { if ((typeof state !== "undefined" && state.activeTab) === 'analysis') renderLearnCards(); if ((typeof state !== "undefined" && state.activeTab) === 'known') renderDaily($('tab-known'), 'dailyCardK', 'afterbegin'); } catch (e) {}
   paintGAll();
 })();

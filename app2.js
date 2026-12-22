@@ -11,7 +11,7 @@
         metaEl.textContent = 'Sol tərəfdən PDF və ya TXT faylı əlavə edin';
         memoTextarea.value = '';
         origBtn?.classList.add('hidden');
-        viewer.innerHTML = '<div class="py-20 text-center text-xs text-slate-400">Analiz üçün sol paneldən sənəd yükləyin və ya "Nümunə" düyməsinə klikləyin.</div>';
+        viewer.innerHTML = '<div class="py-20 text-center text-xs text-slate-400">Sənəd yoxdur. Yuxarıdakı "PDF / TXT" düyməsi ilə sənəd əlavə edin.</div>';
         return;
       }
 

@@ -804,66 +804,6 @@
 
   // ================= Bilirəm bölməsi: "Bilmədiklərim" kartı =================
   function renderUnkCard() { $('unkCard')?.remove(); }
-  function renderUnkCardOld() {
-    const host = $('tab-known');
-    if (!host) return;
-    let card = $('unkCard');
-    if (!card) {
-      const kc = $('knownCard');
-      const html = `<div id="unkCard" class="bg-white border border-orange-200 rounded-xl p-4 mb-4 max-w-3xl mx-auto">
-        <div class="flex items-center justify-between gap-2 mb-2">
-          <h3 class="text-sm font-bold text-orange-800">✗ Bilmədiklərim <span id="unkCount" class="text-orange-500"></span></h3>
-          <div class="flex gap-1">
-            <button type="button" id="unkCopyBtn" class="text-[11px] font-semibold px-2 py-1 rounded-lg bg-slate-100 text-slate-700">Kopyala</button>
-            <button type="button" id="unkShareBtn" class="text-[11px] font-semibold px-2 py-1 rounded-lg bg-orange-600 text-white">Paylaş / TXT</button>
-          </div>
-        </div>
-        <p class="text-[11px] text-slate-500 mb-2">Videoda cümlədəki sözə toxunanda və ya "? Bilmirəm" basanda bura düşür. Öyrənəndə "✓ Bilirəm" basın.</p>
-        <input id="unkSearch" type="search" placeholder="Axtar..." class="w-full mb-2 px-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-orange-400">
-        <div id="unkList" class="space-y-1 max-h-[360px] overflow-y-auto scroll-thin"></div>
-      </div>`;
-      if (kc) kc.insertAdjacentHTML('afterend', html); else host.insertAdjacentHTML('afterbegin', html);
-      card = $('unkCard');
-      $('unkCopyBtn').onclick = () => unk.size ? copyToClipboard([...unk].join('\n'), 'Siyahı kopyalandı') : showToast('Siyahı boşdur');
-      $('unkShareBtn').onclick = () => exportTextAsFileOrShare([...unk].join('\n'), 'bilmediklerim.txt', 'Bilmədiklərim');
-      $('unkSearch').oninput = () => renderUnkCard();
-      $('unkList').onclick = async (e) => {
-        const b = e.target.closest('[data-uact]');
-        if (!b) return;
-        const row = b.closest('[data-uitem]');
-        const text = row.dataset.uitem;
-        const a = b.dataset.uact;
-        if (a === 'speak') speakText(text, trPairFor(text));
-        else if (a === 'del') setUnknown(text, false);
-        else if (a === 'known') { unk.delete(norm(text)); saveUnk(); window.qdaKnownWords?.merge([text]); paintAll(); renderUnkCard(); showToast('✓ Bilinənlərə keçdi'); }
-        else if (a === 'copy') copyToClipboard(text, 'Kopyalandı');
-        else if (a === 'share') { if (navigator.share) { try { await navigator.share({ text }); } catch (er) {} } else copyToClipboard(text, 'Kopyalandı'); }
-        else if (a === 'tr') {
-          const out = row.querySelector('[data-uout]');
-          out.classList.remove('hidden'); out.textContent = '...';
-          out.textContent = (await fetchTranslation(text, trPairFor(text))) || 'Tərcümə tapılmadı';
-        }
-      };
-    }
-    const q = norm($('unkSearch').value);
-    const items = [...unk].filter(x => !q || x.includes(q)).sort((a, b) => /\s/.test(a) - /\s/.test(b) || a.localeCompare(b));
-    $('unkCount').textContent = `(${unk.size})`;
-    $('unkList').innerHTML = items.length ? items.map(x => `
-      <div class="p-2 rounded-lg bg-orange-50/60 border border-orange-100" data-uitem="${esc(x)}">
-        <p class="text-xs text-slate-800">${esc(x)}</p>
-        <div class="flex flex-wrap gap-1 mt-1.5">
-          <button type="button" data-uact="speak" class="text-[11px] px-2 py-1 rounded bg-white border border-indigo-200 text-indigo-700">🔊</button>
-          <button type="button" data-uact="tr" class="text-[11px] px-2 py-1 rounded bg-white border border-emerald-200 text-emerald-700">Tərcümə</button>
-          <button type="button" data-explain="${esc(x)}" class="text-[11px] px-2 py-1 rounded bg-white border border-indigo-200 text-indigo-700">ℹ️ İzah</button>
-          <button type="button" data-uact="known" class="text-[11px] px-2 py-1 rounded bg-emerald-600 text-white">✓ Bilirəm</button>
-          <button type="button" data-uact="copy" class="text-[11px] px-2 py-1 rounded bg-white border border-slate-300 text-slate-700">📋</button>
-          <button type="button" data-uact="share" class="text-[11px] px-2 py-1 rounded bg-white border border-sky-300 text-sky-700">📤</button>
-          <button type="button" data-uact="del" class="text-[11px] px-2 py-1 rounded bg-white border border-rose-200 text-rose-700 ml-auto">Sil</button>
-        </div>
-        <p data-uout class="hidden text-[11px] text-emerald-800 mt-1"></p>
-      </div>`).join('') : `<p class="text-xs text-slate-400 text-center py-5">${q ? 'Tapılmadı.' : 'Hələ boşdur.'}</p>`;
-  }
-
   // ================= Bağlamalar =================
   const origAnalysis = window.renderAnalysis;
   if (typeof origAnalysis === 'function') {
