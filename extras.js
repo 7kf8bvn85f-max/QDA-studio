@@ -500,6 +500,7 @@
         <h4>Tərcümə → ${LN[tg]}</h4><div class="qx-box" data-qx-tr>...</div>`;
       if (isWord) {
         openSheet(head + `
+          ${window.qdaWordExtra ? window.qdaWordExtra(text, src) : ''}
           <h4>Nə deməkdir (lüğət)</h4><div class="qx-box" data-qx-dict>Lüğətdə axtarılır...</div>
           ${ctx ? `<h4>Bu cümlədə yeri</h4><div class="qx-box"><p class="text-[11.5px] text-slate-500 mb-1">${esc(ctx)}</p><p class="text-xs">${positionInfo(text, ctx) || '—'}</p></div>` : ''}
           <h4>Mətnlərdə və videoda işlənməsi</h4><div class="qx-box">${corpusInfo(text).html}</div>`);
@@ -731,7 +732,9 @@
     const re = () => { body.innerHTML = planHtml(''); };
     re(); bindPlan(body, re);
   }
-  window.qdaPlan = { open: openPlan, calc: planCalc };
+  window.qdaPlan = { open: openPlan, calc: planCalc, sources: planSources };
+  window.qdaAllSentences = (src) => allSentences(src);
+  window.qdaSentList = (items, empty) => listBlock(items, empty);
 
   function renderAnalysisCards() {
     const host = $('tab-analysis');
