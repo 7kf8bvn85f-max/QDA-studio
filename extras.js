@@ -48,7 +48,8 @@
   function setUnknown(text, on, silent) {
     const k = norm(text);
     if (!k) return;
-    if (on) { unk.add(k); if (window.qdaKnown?.has(k)) window.qdaKnown.del(k); }
+    if (on) { unk.add(k); if (window.qdaKnown?.has(k)) window.qdaKnown.del(k);
+      try { if (typeof addWordToVocab === 'function') { addWordToVocab(String(text).trim()); silent = true; } } catch (e) {} }
     else unk.delete(k);
     saveUnk(); refreshUnkButtons(k); paintAll();
     if (state.activeTab === 'known') renderUnkCard();
@@ -799,7 +800,8 @@
   setTimeout(addDocQButton, 800);
 
   // ================= Bilirəm bölməsi: "Bilmədiklərim" kartı =================
-  function renderUnkCard() {
+  function renderUnkCard() { $('unkCard')?.remove(); }
+  function renderUnkCardOld() {
     const host = $('tab-known');
     if (!host) return;
     let card = $('unkCard');
