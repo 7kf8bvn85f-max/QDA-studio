@@ -1,0 +1,332 @@
+// QDA Studio — Danışıq bölməsi: tərsinə tərcümə, sual-cavab, hazır ifadələr, 1 dəqiqəlik sərbəst danışıq
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const toast = (m) => { try { showToast(m); } catch (e) {} };
+  const host = $('tab-speak');
+  if (!host) return;
+  const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const P_KEY = 'qda_speak_v1';
+  const P = lsGet(P_KEY, { mode: 'rev', lang: 'de', src: 'all', scores: {}, minute: [] });
+  const saveP = () => lsSet(P_KEY, P);
+  const LOC = { de: 'de-DE', en: 'en-US', ru: 'ru-RU', tr: 'tr-TR' };
+  const LN = { de: 'Alman', en: 'İngilis', ru: 'Rus', tr: 'Türk' };
+  const tl = () => localStorage.getItem('qda_vid_tl') || 'az';
+
+  // ---------- Nitq tanıma və səs yazma ----------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recog = null;
+  function listen({ continuous = false, onPart, onEnd } = {}) {
+    if (!SR) return null;
+    stopListen();
+    const r = new SR();
+    r.lang = LOC[P.lang] || 'de-DE';
+    r.interimResults = true; r.continuous = continuous; r.maxAlternatives = 1;
+    let finalTxt = '';
+    r.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) finalTxt += (finalTxt ? ' ' : '') + t.trim(); else interim += t;
+      }
+      onPart && onPart((finalTxt + ' ' + interim).trim());
+    };
+    r.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('🎤 Mikrofona icazə verilmədi: iPhone Ayarlar → Safari → Mikrofon'); else if (e.error !== 'no-speech' && e.error !== 'aborted') toast('🎤 Nitq tanıma xətası: ' + e.error); };
+    r.onend = () => { if (recog === r) recog = null; onEnd && onEnd(finalTxt.trim()); };
+    try { r.start(); recog = r; } catch (e) { toast('🎤 Nitq tanıma başlamadı'); return null; }
+    return r;
+  }
+  function stopListen() { if (recog) { const r = recog; recog = null; try { r.stop(); } catch (e) {} } }
+  // Səsini yaz → dinlə (nitq tanıma olmayanda da işləyir)
+  let mrec = null, mchunks = [], lastUrl = '';
+  async function recToggle(btn, onDone) {
+    if (mrec && mrec.state === 'recording') { mrec.stop(); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mchunks = [];
+      mrec = new MediaRecorder(stream);
+      mrec.ondataavailable = (e) => e.data.size && mchunks.push(e.data);
+      mrec.onstop = () => {
+        stream.getTracks().forEach(t => t.stop());
+        if (lastUrl) URL.revokeObjectURL(lastUrl);
+        lastUrl = URL.createObjectURL(new Blob(mchunks, { type: mrec.mimeType || 'audio/mp4' }));
+        btn.textContent = '🎙 Yaz'; btn.style.cssText = '';
+        onDone && onDone(lastUrl);
+      };
+      mrec.start();
+      btn.textContent = '⏹ Dayandır'; btn.style.cssText = 'background:#e11d48;color:#fff;border-color:#e11d48';
+    } catch (e) { toast('🎙 Səs yazmaq mümkün olmadı (mikrofon icazəsi?)'); }
+  }
+  const say = (t) => { try { speakText(t, P.lang + '|' + tl()); } catch (e) {} };
+
+  // ---------- Müqayisə ----------
+  const words = (s) => (String(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+  function compare(target, spoken) {
+    const a = words(target), b = words(spoken);
+    const dp = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+    for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    const ok = new Set(); let i = 0, j = 0;
+    while (i < a.length && j < b.length) { if (a[i] === b[j]) { ok.add(i); i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++; }
+    const toks = String(target).match(/[\p{L}\p{N}]+|[^\p{L}\p{N}]+/gu) || [];
+    let k = -1;
+    const html = toks.map(t => /[\p{L}\p{N}]/u.test(t) ? (k++, `<span style="color:${ok.has(k) ? '#059669' : '#dc2626'};font-weight:700">${esc(t)}</span>`) : esc(t)).join('');
+    return { score: a.length ? Math.round(ok.size / a.length * 100) : 0, html };
+  }
+
+  // ---------- Mənbə cümlələri ----------
+  function sentences() {
+    const src = P.src;
+    let arr = [];
+    if (src === 'all' || src === 'docs') arr = arr.concat(window.qdaAllSentences ? window.qdaAllSentences('docs') : []);
+    if (src === 'all' || src === 'video') arr = arr.concat(window.qdaAllSentences ? window.qdaAllSentences('video') : []);
+    const seen = new Set();
+    return arr.filter(x => {
+      const t = x.text.trim(); const n = words(t).length;
+      if (n < 3 || n > 16 || seen.has(t)) return false;
+      seen.add(t);
+      const g = window.qdaLang?.guess(t) || '';
+      return g ? g === P.lang : P.lang === 'de';
+    });
+  }
+  // Zəif cümlələrə üstünlük ver (aralıqlı təkrar sadə forması)
+  function pickSentence(list) {
+    if (!list.length) return null;
+    const w = list.map(x => { const s = P.scores[x.text]; return !s ? 3 : s.best >= 90 ? 0.3 : s.best >= 70 ? 1 : 2.5; });
+    let r = Math.random() * w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < list.length; i++) { r -= w[i]; if (r <= 0) return list[i]; }
+    return list[list.length - 1];
+  }
+  function saveScore(t, sc) {
+    const s = P.scores[t] || { n: 0, best: 0 };
+    s.n++; s.best = Math.max(s.best, sc); P.scores[t] = s;
+    const ks = Object.keys(P.scores); if (ks.length > 3000) delete P.scores[ks[0]];
+    saveP();
+  }
+
+  // ---------- Ümumi görünüş ----------
+  const MODES = [['rev', '🔁 Tərcümədən danış'], ['qa', '❓ Sual-cavab'], ['chunk', '🧩 İfadələr'], ['min', '⏱ 1 dəqiqə']];
+  function shell() {
+    const tab = (k, t) => `<button type="button" data-sp-mode="${k}" class="text-[11.5px] font-bold px-2 py-2 rounded-lg border" style="${P.mode === k ? 'background:#4f46e5;color:#fff;border-color:#4f46e5' : 'background:#fff;color:#334155;border-color:#cbd5e1'}">${t}</button>`;
+    host.innerHTML = `<div class="max-w-3xl mx-auto space-y-3">
+      <div class="bg-white border border-indigo-200 rounded-xl p-3">
+        <h2 class="text-sm font-bold text-slate-900">🗣 Danışıq məşqi</h2>
+        <p class="text-[11px] text-slate-500 mb-2">Sənəd və video altyazılarınızdakı cümlələrlə səsli məşq. ${SR ? '' : '<b class="text-rose-600">Bu cihazda nitq tanıma yoxdur — "🎙 Yaz" ilə öz səsinizi yazıb dinləyə bilərsiniz.</b>'}</p>
+        <div class="grid grid-cols-2 gap-1.5 mb-2">${MODES.map(m => tab(m[0], m[1])).join('')}</div>
+        <div class="flex gap-1.5">
+          <select data-sp-lang class="flex-1 text-xs px-2 py-1.5 rounded-lg border border-slate-200 bg-white">${Object.keys(LN).map(l => `<option value="${l}" ${P.lang === l ? 'selected' : ''}>Dil: ${LN[l]}</option>`).join('')}</select>
+          <select data-sp-src class="flex-1 text-xs px-2 py-1.5 rounded-lg border border-slate-200 bg-white">
+            <option value="all" ${P.src === 'all' ? 'selected' : ''}>Mənbə: hamısı</option><option value="docs" ${P.src === 'docs' ? 'selected' : ''}>Mənbə: sənədlər</option><option value="video" ${P.src === 'video' ? 'selected' : ''}>Mənbə: videolar</option></select>
+        </div>
+      </div>
+      <div id="spBody" class="bg-white border border-slate-200 rounded-xl p-3"></div></div>`;
+    host.querySelectorAll('[data-sp-mode]').forEach(b => b.onclick = () => { stopListen(); stopMinute(); P.mode = b.dataset.spMode; saveP(); render(); });
+    host.querySelector('[data-sp-lang]').onchange = (e) => { P.lang = e.target.value; saveP(); render(); };
+    host.querySelector('[data-sp-src]').onchange = (e) => { P.src = e.target.value; saveP(); render(); };
+  }
+  const empty = (msg) => `<p class="text-xs text-slate-500 text-center py-6">${msg || `${LN[P.lang]} dilində uyğun cümlə tapılmadı. Sənədlər və ya Video bölməsinə mətn/altyazı yükləyin.`}</p>`;
+  const btn = (attr, t, style) => `<button type="button" ${attr} class="text-xs font-bold px-3 py-2 rounded-lg border" style="${style || 'background:#fff;border-color:#cbd5e1;color:#334155'}">${t}</button>`;
+  const MIC = 'background:#4f46e5;color:#fff;border-color:#4f46e5';
+  function micUi(box, target, onScore) {
+    const mic = box.querySelector('[data-sp-mic]'), out = box.querySelector('[data-sp-out]');
+    if (!mic) return;
+    mic.onclick = () => {
+      if (recog) { stopListen(); return; }
+      if (!SR) { toast('Bu cihazda nitq tanıma yoxdur — "🎙 Yaz" düyməsindən istifadə edin'); return; }
+      mic.textContent = '⏹ Dinləyirəm... (bitir)'; mic.style.cssText = 'background:#e11d48;color:#fff;border-color:#e11d48';
+      out.innerHTML = '<p class="text-xs text-slate-400">Danışın...</p>';
+      listen({
+        onPart: (t) => { out.innerHTML = `<p class="text-sm text-slate-600">🎤 ${esc(t)}</p>`; },
+        onEnd: (t) => {
+          mic.textContent = '🎤 Danış'; mic.style.cssText = MIC;
+          if (!t) { out.innerHTML = '<p class="text-xs text-slate-400">Səs eşidilmədi — yenə cəhd edin.</p>'; return; }
+          if (target == null) { onScore && onScore(t); return; }
+          const c = compare(target, t);
+          out.innerHTML = `<div class="rounded-lg p-2 ${c.score >= 85 ? 'bg-emerald-50 border border-emerald-200' : c.score >= 60 ? 'bg-amber-50 border border-amber-200' : 'bg-rose-50 border border-rose-200'}">
+            <p class="text-lg font-black">${c.score >= 85 ? '🎉' : c.score >= 60 ? '👍' : '🔁'} ${c.score}%</p>
+            <p class="text-[11px] text-slate-500">Siz dediniz: ${esc(t)}</p><p class="text-sm mt-1">${c.html}</p>
+            <p class="text-[10px] text-slate-400 mt-1">Yaşıl = düzgün tanındı · qırmızı = buraxıldı və ya səhv tələffüz olundu</p></div>`;
+          onScore && onScore(c.score, t);
+        }
+      });
+    };
+    const rb = box.querySelector('[data-sp-rec]');
+    if (rb) rb.onclick = () => recToggle(rb, (url) => { const a = box.querySelector('[data-sp-play]'); if (a) { a.src = url; a.classList.remove('hidden'); } });
+  }
+
+  // ---------- 3. Tərcümədən danış ----------
+  let revCur = null;
+  async function renderRev() {
+    const body = $('spBody');
+    const list = sentences();
+    if (!list.length) { body.innerHTML = empty(); return; }
+    if (!revCur || !list.some(x => x.text === revCur.text)) revCur = pickSentence(list);
+    const s = revCur, sc = P.scores[s.text];
+    body.innerHTML = `<p class="text-[11px] text-slate-500 mb-1">Azərbaycanca cümləni <b>${LN[P.lang]}</b> dilində səsli deyin · ${esc(s.meta || '')}${sc ? ` · ən yaxşı nəticə: ${sc.best}%` : ''}</p>
+      <div class="rounded-xl p-3 mb-2" style="background:#eef2ff;border:1px solid #c7d2fe"><p data-sp-tr class="text-base font-bold text-indigo-900">Tərcümə olunur...</p></div>
+      <div class="flex flex-wrap gap-1.5 mb-2">${btn('data-sp-mic', '🎤 Danış', MIC)}${btn('data-sp-show', '👁 Cavab')}${btn('data-sp-say', '🔊 Dinlə')}${btn('data-sp-rec', '🎙 Yaz')}${btn('data-sp-next', '➡ Növbəti', 'background:#f1f5f9;border-color:#cbd5e1;color:#0f172a')}</div>
+      <audio data-sp-play controls class="hidden w-full mb-2"></audio>
+      <p data-sp-ans class="hidden text-sm text-slate-800 mb-2 p-2 rounded-lg bg-slate-50 border border-slate-200">${esc(s.text)}</p>
+      <div data-sp-out></div>
+      <p class="text-[10px] text-slate-400 mt-2">Məsləhət: əvvəl özünüz deyin, sonra "👁 Cavab" ilə yoxlayın. Zəif nəticə aldığınız cümlələr daha tez-tez qarşınıza çıxacaq.</p>`;
+    fetchTranslation(s.text, P.lang + '|' + tl()).then(t => { const el = body.querySelector('[data-sp-tr]'); if (el) el.textContent = t || '(tərcümə alınmadı — "👁 Cavab" basın)'; });
+    micUi(body, s.text, (score) => saveScore(s.text, score));
+    body.querySelector('[data-sp-show]').onclick = () => body.querySelector('[data-sp-ans]').classList.toggle('hidden');
+    body.querySelector('[data-sp-say]').onclick = () => say(s.text);
+    body.querySelector('[data-sp-next]').onclick = () => { stopListen(); revCur = pickSentence(list.length > 1 ? list.filter(x => x.text !== s.text) : list); renderRev(); };
+  }
+
+  // ---------- 4. Sual-cavab ----------
+  let qaCur = null, qaShow = false;
+  function renderQa() {
+    const body = $('spBody');
+    const list = sentences().filter(x => (window.qdaSentType ? window.qdaSentType(x.text) : /\?$/.test(x.text) ? 'question' : '') === 'question');
+    if (!list.length) { body.innerHTML = empty(`${LN[P.lang]} dilində sual cümləsi tapılmadı.`); return; }
+    if (!qaCur || !list.some(x => x.text === qaCur.text)) qaCur = list[Math.floor(Math.random() * list.length)];
+    const q = qaCur;
+    body.innerHTML = `<p class="text-[11px] text-slate-500 mb-1">Sualı dinləyin və səsli cavab verin (${list.length} sual) · ${esc(q.meta || '')}</p>
+      <div class="rounded-xl p-3 mb-2" style="background:#fffbeb;border:1px solid #fde68a">
+        <p data-sp-q class="text-base font-bold text-amber-900 ${qaShow ? '' : 'blur-sm'}" style="${qaShow ? '' : 'filter:blur(5px)'}">${esc(q.text)}</p>
+        <p data-sp-qtr class="text-[12px] text-amber-800 mt-1 ${qaShow ? '' : 'hidden'}"></p></div>
+      <div class="flex flex-wrap gap-1.5 mb-2">${btn('data-sp-say', '🔊 Sualı dinlə', 'background:#f59e0b;color:#fff;border-color:#f59e0b')}${btn('data-sp-toggle', qaShow ? '🙈 Gizlət' : '👁 Mətni göstər')}${btn('data-sp-mic', '🎤 Cavab ver', MIC)}${btn('data-sp-rec', '🎙 Yaz')}${btn('data-sp-next', '➡ Növbəti', 'background:#f1f5f9;border-color:#cbd5e1;color:#0f172a')}</div>
+      <audio data-sp-play controls class="hidden w-full mb-2"></audio>
+      <div data-sp-out></div>
+      <p class="text-[10px] text-slate-400 mt-2">Məsləhət: tam cümlə ilə cavab verin. Sualdakı feli cavabda işlədin (Wo wohnst du? → Ich wohne in Baku.). Əvvəl mətnə baxmadan, yalnız dinləyərək cavab verməyə çalışın.</p>`;
+    const showTr = () => fetchTranslation(q.text, P.lang + '|' + tl()).then(t => { const el = body.querySelector('[data-sp-qtr]'); if (el) el.textContent = t || ''; });
+    if (qaShow) showTr();
+    body.querySelector('[data-sp-say]').onclick = () => say(q.text);
+    body.querySelector('[data-sp-toggle]').onclick = () => { qaShow = !qaShow; renderQa(); };
+    body.querySelector('[data-sp-next]').onclick = () => { stopListen(); qaCur = list.length > 1 ? list.filter(x => x.text !== q.text)[Math.floor(Math.random() * (list.length - 1))] : list[0]; renderQa(); setTimeout(() => say(qaCur.text), 200); };
+    micUi(body, null, (t) => {
+      const n = words(t).length, qv = words(q.text), used = words(t).filter(w => qv.includes(w) && w.length > 2);
+      body.querySelector('[data-sp-out]').innerHTML = `<div class="rounded-lg p-2 bg-indigo-50 border border-indigo-200 text-sm">
+        <p class="text-[11px] text-slate-500">Sizin cavabınız (${n} söz):</p><p class="font-semibold text-slate-900">${esc(t)}</p>
+        <p class="text-[11px] mt-1 ${n >= 4 ? 'text-emerald-700' : 'text-amber-700'}">${n >= 4 ? '✓ Tam cümlə ilə cavab verdiniz' : 'Daha uzun, tam cümlə ilə cavab verməyə çalışın'}${used.length ? ' · sualdan işlətdiyiniz sözlər: ' + esc([...new Set(used)].join(', ')) : ''}</p></div>`;
+    });
+  }
+
+  // ---------- 5. Hazır ifadələr (chunks) ----------
+  const STOP = new Set('der die das den dem des ein eine einen einem einer und oder aber ist sind war es er sie ich du wir ihr the a an and or of to is are was it i you he she we they и в на не что это я ты он она мы bir ve bu da de ile'.split(' '));
+  let chunkLimit = 30, chunkOpen = '';
+  function chunks() {
+    const cnt = new Map();
+    sentences().forEach(x => {
+      const w = String(x.text).match(/[\p{L}']+/gu) || [];
+      for (let n = 2; n <= 4; n++) for (let i = 0; i + n <= w.length; i++) {
+        const seg = w.slice(i, i + n), low = seg.map(s => s.toLowerCase());
+        if (low.every(s => STOP.has(s)) || STOP.has(low[n - 1]) && n === 2) continue;
+        const k = seg.join(' ');
+        const kk = k.toLowerCase();
+        const c = cnt.get(kk) || { t: k, n: 0, ex: x.text }; c.n++; cnt.set(kk, c);
+      }
+    });
+    let arr = [...cnt.values()].filter(c => c.n >= 2);
+    // uzun ifadə qısanı eyni sayda əhatə edirsə — qısanı at
+    arr = arr.filter(c => !arr.some(d => d !== c && d.n >= c.n && d.t.length > c.t.length && d.t.toLowerCase().includes(c.t.toLowerCase())));
+    return arr.sort((a, b) => b.n * b.t.split(' ').length - a.n * a.t.split(' ').length);
+  }
+  function renderChunk() {
+    const body = $('spBody');
+    const list = chunks();
+    if (!list.length) { body.innerHTML = empty('Təkrarlanan ifadə tapılmadı — daha çox mətn və ya altyazı yükləyin.'); return; }
+    body.innerHTML = `<p class="text-[11px] text-slate-500 mb-2">Mətnlərinizdə ən çox təkrarlanan ifadələr. İfadəyə toxunun → tərcümə, nümunə, 🔊 dinlə və 🎤 təkrar et. Axıcı danışıq bu hazır bloklarla qurulur.</p>
+      ${list.slice(0, chunkLimit).map((c, i) => `<div class="border-b border-slate-100 py-1.5" data-sp-ck="${i}">
+        <button type="button" data-sp-cktap class="w-full text-left flex items-center justify-between gap-2"><span class="text-sm font-bold text-slate-900">${esc(c.t)}</span><span class="text-[10px] text-slate-400 shrink-0">${c.n}×</span></button>
+        ${chunkOpen === c.t ? `<div class="mt-1.5 p-2 rounded-lg bg-slate-50 border border-slate-200">
+          <p data-sp-cktr class="text-sm text-emerald-800 font-semibold">…</p>
+          <p class="text-[11px] text-slate-500 mt-1">Nümunə: ${esc(c.ex)}</p>
+          <div class="flex flex-wrap gap-1.5 mt-1.5">${btn('data-sp-cksay', '🔊 Dinlə')}${btn('data-sp-mic', '🎤 Təkrar et', MIC)}${btn('data-sp-ckex', '🔊 Nümunəni dinlə')}${window.qdaKnown ? window.qdaKnown.btn(c.t) : ''}</div>
+          <div data-sp-out class="mt-1.5"></div></div>` : ''}</div>`).join('')}
+      ${list.length > chunkLimit ? `<button type="button" data-sp-ckmore class="w-full mt-2 text-xs font-semibold py-2 rounded-lg bg-slate-100">Daha 30 göstər (${list.length - chunkLimit} qalıb)</button>` : ''}`;
+    body.querySelectorAll('[data-sp-cktap]').forEach(b => b.onclick = () => { const c = list[+b.closest('[data-sp-ck]').dataset.spCk]; chunkOpen = chunkOpen === c.t ? '' : c.t; stopListen(); renderChunk(); });
+    const more = body.querySelector('[data-sp-ckmore]'); if (more) more.onclick = () => { chunkLimit += 30; renderChunk(); };
+    const open = list.find(c => c.t === chunkOpen);
+    if (open) {
+      const box = body.querySelector(`[data-sp-ck="${list.indexOf(open)}"]`);
+      fetchTranslation(open.t, P.lang + '|' + tl()).then(t => { const el = box.querySelector('[data-sp-cktr]'); if (el) el.textContent = t || '—'; });
+      box.querySelector('[data-sp-cksay]').onclick = () => say(open.t);
+      box.querySelector('[data-sp-ckex]').onclick = () => say(open.ex);
+      micUi(box, open.t, (sc) => saveScore('⧉' + open.t, sc));
+    }
+  }
+
+  // ---------- 7. 1 dəqiqəlik sərbəst danışıq ----------
+  let minTimer = 0, minLeft = 0, minText = '', minWords = [], minRunning = false;
+  function stopMinute() { clearInterval(minTimer); minRunning = false; stopListen(); }
+  function pickWords() {
+    let pool = [];
+    if (typeof state !== 'undefined' && Array.isArray(state.vocab)) pool = state.vocab.map(v => v.word).filter(w => (window.qdaLang?.guess(w) || P.lang) === P.lang || !window.qdaLang);
+    if (pool.length < 5 && window.qdaFreq) {
+      const txt = sentences().map(x => x.text).join('\n');
+      pool = pool.concat(window.qdaFreq.data(txt).list.filter(([w]) => w.length > 3).slice(0, 40).map(([w]) => w));
+    }
+    pool = [...new Set(pool)];
+    const out = [];
+    while (pool.length && out.length < 5) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    return out;
+  }
+  function renderMin() {
+    const body = $('spBody');
+    if (!minWords.length) minWords = pickWords();
+    const hist = (P.minute || []).slice(-7);
+    const used = new Set(words(minText));
+    body.innerHTML = `<p class="text-[11px] text-slate-500 mb-2">Bu 5 sözü işlədərək <b>1 dəqiqə</b> ${LN[P.lang]} dilində danışın. Dayanmadan, səhvdən qorxmadan — əsas məqsəd axıcılıqdır.</p>
+      <div class="flex flex-wrap gap-1.5 mb-2">${minWords.map(w => `<span class="text-sm font-bold px-2.5 py-1 rounded-lg border" style="${used.has(w.toLowerCase()) ? 'background:#d1fae5;border-color:#6ee7b7;color:#065f46' : 'background:#fff;border-color:#cbd5e1;color:#0f172a'}">${used.has(w.toLowerCase()) ? '✓ ' : ''}${esc(w)}</span>`).join('') || '<span class="text-xs text-slate-400">Söz tapılmadı — Dəftərə söz əlavə edin</span>'}</div>
+      <div class="text-center my-3"><p data-sp-clock class="text-4xl font-black ${minRunning ? 'text-rose-600' : 'text-slate-800'}">${minRunning ? minLeft : 60}</p><p class="text-[10px] text-slate-400">saniyə</p></div>
+      <div class="flex flex-wrap gap-1.5 justify-center mb-2">${btn('data-sp-start', minRunning ? '⏹ Bitir' : '▶ Başla', minRunning ? 'background:#e11d48;color:#fff;border-color:#e11d48' : MIC)}${btn('data-sp-new', '🔀 Yeni sözlər')}${btn('data-sp-rec', '🎙 Yaz')}</div>
+      <audio data-sp-play controls class="hidden w-full mb-2"></audio>
+      <div data-sp-live class="text-sm text-slate-700 p-2 rounded-lg bg-slate-50 border border-slate-200 min-h-[48px]">${esc(minText) || '<span class="text-slate-400 text-xs">Danışdıqlarınız burada yazılacaq...</span>'}</div>
+      ${hist.length ? `<p class="text-[11px] font-bold text-slate-700 mt-3 mb-1">📈 Son nəticələr (dəqiqədə söz)</p><div class="flex items-end gap-1 h-20">${hist.map(h => { const mx = Math.max(...hist.map(x => x.wpm), 1); return `<div class="flex-1 text-center"><div class="mx-auto w-full rounded-t" style="height:${Math.max(4, h.wpm / mx * 60)}px;background:#6366f1"></div><div class="text-[9px] text-slate-500">${h.wpm}</div><div class="text-[8px] text-slate-400">${h.d.slice(5)}</div></div>`; }).join('')}</div>` : ''}
+      ${SR ? '' : '<p class="text-[11px] text-rose-600 mt-2">Nitq tanıma yoxdur: taymer və "🎙 Yaz" ilə öz səsinizi yazıb sonra dinləyin.</p>'}`;
+    body.querySelector('[data-sp-new]').onclick = () => { if (minRunning) return; minWords = pickWords(); minText = ''; renderMin(); };
+    const rb = body.querySelector('[data-sp-rec]');
+    rb.onclick = () => recToggle(rb, (url) => { const a = body.querySelector('[data-sp-play]'); a.src = url; a.classList.remove('hidden'); });
+    body.querySelector('[data-sp-start]').onclick = () => { if (minRunning) finishMinute(); else startMinute(); };
+  }
+  function startMinute() {
+    minText = ''; minLeft = 60; minRunning = true; renderMin();
+    let base = '';
+    const go = () => listen({ continuous: true, onPart: (t) => { minText = (base + ' ' + t).trim(); const el = document.querySelector('#spBody [data-sp-live]'); if (el) el.textContent = minText; },
+      onEnd: (t) => { base = (base + ' ' + t).trim(); minText = base; if (minRunning && minLeft > 1) setTimeout(() => minRunning && go(), 150); } });
+    if (SR) go();
+    minTimer = setInterval(() => {
+      minLeft--;
+      const c = document.querySelector('#spBody [data-sp-clock]'); if (c) c.textContent = minLeft;
+      if (minLeft <= 0) finishMinute();
+    }, 1000);
+  }
+  function finishMinute() {
+    const spent = 60 - minLeft;
+    stopMinute();
+    setTimeout(() => {
+      const n = words(minText).length;
+      if (n && spent >= 10) {
+        const wpm = Math.round(n / spent * 60);
+        const d = new Date(); const ds = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        P.minute = (P.minute || []).concat({ d: ds, wpm, n }).slice(-30); saveP();
+        const usedN = minWords.filter(w => words(minText).includes(w.toLowerCase())).length;
+        toast(`⏱ ${n} söz · dəqiqədə ${wpm} söz · ${usedN}/${minWords.length} söz işlədildi`);
+      }
+      renderMin();
+    }, 400);
+  }
+
+  function render() {
+    shell();
+    if (P.mode === 'qa') renderQa();
+    else if (P.mode === 'chunk') renderChunk();
+    else if (P.mode === 'min') renderMin();
+    else renderRev();
+  }
+  const origSwitch = window.switchTab;
+  if (typeof origSwitch === 'function') {
+    window.switchTab = switchTab = function (tab) {
+      if (tab !== 'speak') { stopListen(); if (minRunning) stopMinute(); }
+      const r = origSwitch.apply(this, arguments);
+      if (tab === 'speak') { try { render(); } catch (e) { console.error(e); } }
+      return r;
+    };
+  }
+  window.qdaSpeak = { render, compare };
+})();

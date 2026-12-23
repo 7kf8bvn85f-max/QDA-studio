@@ -8,7 +8,7 @@
 
   document.head.insertAdjacentHTML('beforeend', `<style>
     body.lm .lm-x, body.lm [data-tab="graph"], body.lm [data-tab="compare"], body.lm #tab-graph, body.lm #tab-compare { display: none !important; }
-    body.lm #mobileBottomNav { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+    body.lm #mobileBottomNav { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
     @media (min-width: 1024px) { body.lm #docReaderCard { grid-column: span 9 / span 9; } }
     .lv-colhead { display:flex; width:100%; align-items:center; justify-content:space-between; gap:8px; text-align:left; font-size:14px; font-weight:700; color:#0f172a; }
     .lv-colhead .chev { font-size:12px; color:#64748b; transition:transform .15s; }
