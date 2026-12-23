@@ -101,10 +101,15 @@
   let tcDirty = false;
   const saveTc = () => {
     if (!tcDirty) return; tcDirty = false;
-    let keys = Object.keys(tc);
-    if (keys.length > 4000) keys.slice(0, keys.length - 3000).forEach(k => delete tc[k]);
-    try { localStorage.setItem(TC_KEY, JSON.stringify(tc)); } catch (e) { tc = {}; try { localStorage.removeItem(TC_KEY); } catch (er) {} }
+    let json = JSON.stringify(tc);
+    // ~2.5 MB-dan böyükdürsə, ən köhnələri sil (localStorage limiti ~5 MB)
+    if (json.length > 2500000) { const keys = Object.keys(tc); keys.slice(0, Math.ceil(keys.length / 3)).forEach(k => delete tc[k]); json = JSON.stringify(tc); }
+    try { localStorage.setItem(TC_KEY, json); }
+    catch (e) { const keys = Object.keys(tc); keys.slice(0, Math.ceil(keys.length / 2)).forEach(k => delete tc[k]); try { localStorage.setItem(TC_KEY, JSON.stringify(tc)); } catch (er) {} }
   };
+  let tcTimer = 0;
+  const markTc = () => { tcDirty = true; clearTimeout(tcTimer); tcTimer = setTimeout(saveTc, 800); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveTc(); });
   setInterval(saveTc, 5000);
   window.addEventListener('pagehide', saveTc);
   const stats = { ok: 0, fail: 0, lastErr: '', quota: false };
@@ -114,12 +119,12 @@
     window.fetchTranslation = fetchTranslation = async function (text, langPair) {
       const clean = String(text || '').trim();
       if (!clean) return '';
-      const key = (langPair || '') + '|' + clean.slice(0, 300);
-      if (clean.length <= 300 && tc[key]) return tc[key];
+      const key = (langPair || '') + '|' + clean;
+      if (clean.length <= 2000 && tc[key]) { stats.hit = (stats.hit || 0) + 1; return tc[key]; }
       let out = '';
       try { out = await _ft.apply(this, arguments); } catch (e) { out = ''; }
       if (out && /MYMEMORY WARNING|YOU USED ALL AVAILABLE FREE|QUERY LENGTH LIMIT|INVALID LANGUAGE PAIR/i.test(out)) { stats.quota = /FREE/i.test(out); stats.lastErr = out.slice(0, 120); out = ''; }
-      if (out) { stats.ok++; if (clean.length <= 300) { tc[key] = out; tcDirty = true; } }
+      if (out) { stats.ok++; if (clean.length <= 2000) { delete tc[key]; tc[key] = out; markTc(); } }
       else {
         stats.fail++;
         if (window.__qdaQuota && Date.now() - window.__qdaQuota < 10000) stats.quota = true;
@@ -145,7 +150,7 @@
       probe('https://api.mymemory.translated.net/get?q=Hund&langpair=de|az', d => d?.responseData?.translatedText)
     ]);
     box.innerHTML = `<div class="text-xs space-y-1"><p><b>Google:</b> ${g}</p><p><b>MyMemory (ehtiyat):</b> ${m}</p>
-      <p class="text-slate-500">Bu sessiyada: ${stats.ok} uğurlu, ${stats.fail} alınmayan tərcümə${stats.lastErr ? ' · son xəta: ' + esc(stats.lastErr) : ''}. Yadda saxlanmış tərcümə: ${Object.keys(tc).length}.</p>
+      <p class="text-slate-500">Bu sessiyada: ${stats.ok} uğurlu, ${stats.fail} alınmayan tərcümə${stats.lastErr ? ' · son xəta: ' + esc(stats.lastErr) : ''}. Yaddaşdan götürülən: ${stats.hit || 0}. Telefonda yadda saxlanmış tərcümə: ${Object.keys(tc).length}.</p>
       <p class="text-[10.5px] text-slate-400">Google pulsuzdur, amma çox sorğu olanda müvəqqəti (adətən 10–60 dəq.) bloklaya bilər. MyMemory gündə ~5000 sözlük limitlidir. Hər ikisi ❌ olarsa — internet və ya limit; bir müddət sonra yenə yoxlayın. Bir dəfə tərcümə olunan sözlər telefonda yadda qalır və yenidən internet tələb etmir.</p></div>`;
   }
   window.qdaTrTest = testTranslation;
