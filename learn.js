@@ -403,6 +403,89 @@
   }
   window.qdaFreq = { open: openFreq, data: freqData };
 
+
+  // ================= Söz kartı: söz harada, hansı formada, hansı funksiyada keçir =================
+  const QWD = new Set('wer wen wem wessen wo wohin woher wann warum weshalb wieso wie welche welcher welches welchen welchem wozu womit wofür worüber woran worauf wovon what who whom whose where when why how which'.split(' '));
+  const ARTD = { der: 'müəyyən artikl (der — kişi cinsi; həmçinin qadın cinsi Dativ/Genitiv)', die: 'müəyyən artikl (die — qadın cinsi və ya cəm)', das: 'müəyyən artikl (das — orta cins)', dem: 'artikl — Dativ (kişi/orta cins)', den: 'artikl — Akkusativ (kişi) və ya Dativ cəm', des: 'artikl — Genitiv (kişi/orta)', ein: 'qeyri-müəyyən artikl (kişi/orta)', eine: 'qeyri-müəyyən artikl (qadın)', einen: 'qeyri-müəyyən artikl — Akkusativ (kişi)', einem: 'qeyri-müəyyən artikl — Dativ', einer: 'qeyri-müəyyən artikl — Dativ/Genitiv (qadın)' };
+  function wordRoles(w) {
+    const lw = w.toLowerCase(), out = [];
+    if (ARTD[lw]) out.push(['Artikl', ARTD[lw]]);
+    if (QWD.has(lw)) out.push(['Sual sözü', 'cümləni sual edir']);
+    const mo = MIDX.get(lw); if (mo) out.push(['Modal fel', `${mo} — ${MODAL[mo][0]}`]);
+    if (window.qdaPrep && window.qdaPrep.list.includes(lw)) out.push(['Sözönü / ayrılan hissə', window.qdaPrep.infoHtml(lw).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160)]);
+    const cap = w[0] + lw.slice(1);
+    const g = genderOf(/^\p{Lu}/u.test(w) ? w : cap);
+    if (g && /^\p{Lu}/u.test(w)) out.push(['İsim', `<b style="color:${GCOL[g]}">${ART[g]} ${esc(w)}</b> — ${GAZ[g]}`]);
+    if (!ARTD[lw] && !mo && !QWD.has(lw)) { const l = lemma(lw); if (l && (l.sure || !/^\p{Lu}/u.test(w))) out.push(['Fel' + (l.sure ? '' : ' (ehtimal)'), `məsdər: <b>${esc(l.inf)}</b> <button type="button" data-lv-verb="${esc(l.inf)}" class="sl-btn">🔁 cədvəl</button>`]); }
+    return out;
+  }
+  function formsOf(w, tokens) {
+    const lw = w.toLowerCase();
+    const lem = lemma(lw);
+    const st = lw.length >= 4 ? lw.replace(/(en|er|es|e|n|s)$/, '') : lw;
+    const set = new Map();
+    tokens.forEach(t => {
+      let ok = t === lw || (st.length >= 3 && t.startsWith(st) && t.length - st.length <= 4);
+      if (!ok && lem && lem.sure && t[0] === lw[0]) { const l2 = lemma(t); ok = !!(l2 && l2.sure && l2.inf === lem.inf); }
+      if (ok) set.set(t, (set.get(t) || 0) + 1);
+    });
+    return [...set.entries()].sort((a, b) => b[1] - a[1]);
+  }
+  function openWordCard(word) {
+    let w = String(word || '').trim();
+    if (!w || !window.qdaSheet) return;
+    const docs = window.qdaAllSentences ? window.qdaAllSentences('docs') : [];
+    const vids = window.qdaAllSentences ? window.qdaAllSentences('video') : [];
+    const all = [...docs, ...vids];
+    // Kiçik hərflə gəlibsə, amma mətndə həmişə böyük hərflə yazılırsa — isimdir (Hund)
+    if (/^\p{Ll}/u.test(w)) {
+      let low = 0, cap = 0; const C = w[0].toUpperCase() + w.slice(1);
+      all.forEach(x => (x.text.match(/\p{L}+/gu) || []).forEach((t, i) => { if (t === w) low++; else if (t === C && i > 0) cap++; }));
+      if (cap > 0 && low === 0) w = C;
+    }
+    const tokens = []; all.forEach(x => (x.text.toLowerCase().match(/\p{L}+/gu) || []).forEach(t => tokens.push(t)));
+    const forms = formsOf(w, tokens);
+    let onlyExact = false;
+    const render = () => {
+      const fset = new Set(onlyExact ? [w.toLowerCase()] : forms.map(f => f[0]));
+      const hit = (t) => (t.toLowerCase().match(/\p{L}+/gu) || []).some(x => fset.has(x));
+      const list = all.filter(x => hit(x.text));
+      const bySrc = new Map(); list.forEach(x => { const k = x.meta.replace(/ · (səh\. \d+|\d+:\d+)$/, ''); bySrc.set(k, (bySrc.get(k) || 0) + 1); });
+      const roles = wordRoles(w);
+      window.qdaSheet.open(`<div data-lv-wcard>
+        <div class="flex items-start justify-between gap-2"><div><p class="text-lg font-bold text-slate-900">${esc(w)}</p>
+          <p class="text-[11px] text-indigo-700 font-semibold">${list.length} cümlədə · ${tokens.filter(t => fset.has(t)).length}× işlənib</p></div>
+          <button type="button" data-lv-wexp class="sl-btn">ℹ️ Ətraflı izah</button></div>
+        <p data-lv-wtr class="text-sm text-emerald-800 font-semibold mt-1">…</p>
+        <div class="flex flex-wrap gap-1 mt-2">${window.qdaKnown ? window.qdaKnown.btn(w) : ''}${window.qdaUnknown ? window.qdaUnknown.btn(w) : ''}<button type="button" data-lv-wspk class="sl-btn">🔊</button></div>
+        ${roles.length ? `<h4>Cümlədə funksiyası</h4><div class="qx-box text-xs space-y-1" data-lv-verbbox>${roles.map(r => `<p><b>${r[0]}:</b> ${r[1]}</p>`).join('')}</div>` : ''}
+        ${forms.length > 1 ? `<h4>Formaları</h4><div class="qx-box flex flex-wrap gap-1">${forms.slice(0, 20).map(([f, n]) => `<span class="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800">${esc(f)} <b>${n}</b></span>`).join('')}
+          <button type="button" data-lv-wexact class="text-[11px] px-2 py-0.5 rounded-full border border-slate-300 bg-white">${onlyExact ? '✓ Yalnız bu forma' : 'Bütün formalar ✓'}</button></div>` : ''}
+        <h4>Harada keçir</h4><div class="qx-box text-xs">${bySrc.size ? [...bySrc.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `<p>${esc(k)} — <b>${n}</b> cümlə</p>`).join('') : 'Tapılmadı'}</div>
+        <h4>Cümlələr</h4><div data-lv-wlist>${window.qdaSentList ? window.qdaSentList(list, 'Cümlə tapılmadı.') : ''}</div></div>`);
+      const sheet = document.getElementById('qdaSheet');
+      const hl = () => sheet.querySelectorAll('.sl-item p.text-xs').forEach(p => { if (p.dataset.lvHl) return; p.dataset.lvHl = '1'; p.innerHTML = p.innerHTML.replace(/(\p{L}+)(?![^<]*>)/gu, (m) => fset.has(m.toLowerCase()) ? `<mark style="background:#fde68a;border-radius:3px;padding:0 1px">${m}</mark>` : m); });
+      hl();
+      new MutationObserver(hl).observe(sheet.querySelector('[data-lv-wlist]'), { childList: true, subtree: true });
+      const pair = (window.qdaLang?.guess(w) || 'de') + '|' + (localStorage.getItem('qda_vid_tl') || 'az');
+      fetchTranslation(w, pair).then(t => { const el = sheet.querySelector('[data-lv-wtr]'); if (el) el.textContent = t || ''; });
+      sheet.querySelector('[data-lv-wcard]').addEventListener('click', (e) => {
+        if (e.target.closest('[data-lv-wexact]')) { onlyExact = !onlyExact; render(); }
+        else if (e.target.closest('[data-lv-wspk]')) { try { speakText(w, pair); } catch (er) {} }
+        else if (e.target.closest('[data-lv-wexp]')) window.qdaExplain?.(w, list[0]?.text || '');
+      });
+    };
+    render();
+  }
+  window.qdaWordCard = openWordCard;
+  // "Ən çox / ən az təkrarlanan" siyahısında sözə toxunanda söz kartı açılsın
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('#splitStudyList p[data-split-sents]');
+    if (!t) return;
+    e.stopPropagation(); e.preventDefault();
+    openWordCard(t.textContent.trim());
+  }, true);
+
   // ================= Analiz kartları =================
   function cardShell(host, id, title, sub, where) {
     let c = $(id);
