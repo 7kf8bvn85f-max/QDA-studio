@@ -91,7 +91,7 @@
       <div class="space-y-1.5">
         <p class="text-[11px] font-bold text-slate-600">② Altyazı (SRT)</p>
         <label class="flex items-center justify-center gap-1.5 w-full px-3 py-2.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold cursor-pointer">
-          📄 Altyazı faylı seç (.srt)<input id="vidSrtFile" type="file" accept="text/plain,.srt,.vtt,.txt,application/x-subrip,text/vtt,application/octet-stream" class="hidden"></label>
+          📄 Altyazı faylı seç (.srt)<input id="vidSrtFile" type="file" accept="text/plain,.srt,.vtt,.txt,application/x-subrip,text/vtt,application/octet-stream,.pdf,.docx,.epub,.odt,.rtf,.html,.md,application/pdf" class="hidden"></label>
         <div class="grid grid-cols-2 gap-1.5">
           <label class="flex items-center justify-center text-center px-2 py-2 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-[11px] font-semibold cursor-pointer">
             📁 Seçilmirsə — bura<input id="vidSrtFile2" type="file" class="hidden"></label>
@@ -679,9 +679,23 @@
     showToast(`✅ ${parsed.length} cümlə yükləndi. Sözə toxunun!`);
     $('vidCuesCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+  // Sənəd faylıdırsa (PDF, Word, EPUB, adi mətn) — Sənədlər bölməsinə göndər
+  async function sendToDocs(f) {
+    try { switchTab('workspace'); } catch (er) {}
+    await handleFiles([f]);
+    showToast(`📄 "${f.name}" sənəd faylıdır — Sənədlər bölməsində açıldı`);
+  }
   $('vidSrtFile').onchange = async (e) => {
     const f = e.target.files?.[0]; e.target.value = '';
-    if (f) applySubs(await f.text(), f.name);
+    if (!f) return;
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    if (/^(pdf|docx|epub|odt|rtf|html?|md)$/.test(ext) || /^video\//.test(f.type)) {
+      if (/^video\//.test(f.type)) { showToast('Bu video faylıdır — onu yuxarıdakı ① "video seç" ilə açın'); return; }
+      return sendToDocs(f);
+    }
+    const raw = await f.text();
+    if (ext !== 'srt' && ext !== 'vtt' && !parseSubs(raw).length) return sendToDocs(f);
+    applySubs(raw, f.name);
   };
   $('vidSrtPasteBtn').onclick = () => applySubs($('vidSrtText').value, '');
   $('vidSrtFile2').onchange = $('vidSrtFile').onchange;
@@ -763,7 +777,8 @@
     state.docs.push(doc);
     state.activeDocId = doc.id;
     saveState(); renderAll();
-    showToast('Altyazı Sənədlərə əlavə olundu — Analiz bölməsində tezliyə baxa bilərsiniz');
+    try { switchTab('workspace'); } catch (er) {}
+    showToast('Altyazı Sənədlərə əlavə olundu və açıldı');
   };
 
   async function translateCue(i, row) {
