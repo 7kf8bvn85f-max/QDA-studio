@@ -161,22 +161,35 @@
   let warned = 0;
   const _ft = window.fetchTranslation;
   if (typeof _ft === 'function') {
+    const inflight = new Map(), failed = new Map(); let failStreak = 0;
+    window.addEventListener('online', () => { failed.clear(); failStreak = 0; });
     window.fetchTranslation = fetchTranslation = async function (text, langPair) {
       const clean = String(text || '').trim();
       if (!clean) return '';
       const key = (langPair || '') + '|' + clean;
       if (clean.length <= 2000) { const c = await tcGet(key); if (c) { stats.hit = (stats.hit || 0) + 1; return c; } }
+      // Eyni mətn artıq sorğudadırsa — ikinci sorğu göndərmə, eyni cavabı gözlə
+      if (inflight.has(key)) return inflight.get(key);
+      // Bu yaxında alınmayıbsa (və ya limit bitibsə / internet yoxdursa) — şəbəkəni təkrar yükləmə
+      const f = failed.get(key);
+      if ((f && Date.now() - f < 60000) || (navigator.onLine === false) || (stats.quota && Date.now() - (stats.quotaAt || 0) < 600000 && failStreak > 5)) { stats.skip = (stats.skip || 0) + 1; return ''; }
+      const pr = runNet(key, clean, this, arguments);
+      inflight.set(key, pr);
+      try { return await pr; } finally { inflight.delete(key); }
+    };
+    async function runNet(key, clean, self, args) {
       let out = '';
-      try { out = await _ft.apply(this, arguments); } catch (e) { out = ''; }
+      try { out = await _ft.apply(self, args); } catch (e) { out = ''; }
       if (out && /MYMEMORY WARNING|YOU USED ALL AVAILABLE FREE|QUERY LENGTH LIMIT|INVALID LANGUAGE PAIR/i.test(out)) { stats.quota = /FREE/i.test(out); stats.lastErr = out.slice(0, 120); out = ''; }
-      if (out) { stats.ok++; if (clean.length <= 2000) tcPut(key, out); }
+      if (out) { stats.ok++; failStreak = 0; failed.delete(key); if (clean.length <= 2000) tcPut(key, out); }
       else {
-        stats.fail++;
-        if (window.__qdaQuota && Date.now() - window.__qdaQuota < 10000) stats.quota = true;
+        stats.fail++; failStreak++;
+        failed.set(key, Date.now()); if (failed.size > 2000) failed.clear();
+        if (window.__qdaQuota && Date.now() - window.__qdaQuota < 10000) { stats.quota = true; stats.quotaAt = Date.now(); }
         if (Date.now() - warned > 120000) { warned = Date.now(); toast(stats.quota ? '⚠️ Pulsuz tərcümə limiti bu gün üçün bitib. ⚙️ Ayarlar → "Tərcüməni yoxla"' : '⚠️ Tərcümə alınmadı (internet və ya xidmət). ⚙️ Ayarlar → "Tərcüməni yoxla"'); }
       }
       return out;
-    };
+    }
   }
   async function probe(url, pick) {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 8000);

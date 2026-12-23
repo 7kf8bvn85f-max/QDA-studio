@@ -411,12 +411,24 @@
     for (const w of tries) {
       const key = w;
       let data = wikiCache.get(key);
+      if (data === undefined && window.qdaTrCache) {
+        // Daimi yaddaş: bir dəfə baxılan izah internetdən təkrar yüklənmir
+        try { const c = await window.qdaTrCache.get('wk|' + key); if (c) { data = c === '∅' ? null : JSON.parse(c); wikiCache.set(key, data); } } catch (e) {}
+      }
       if (data === undefined) {
+        let ok = false;
         try {
           const r = await fetch(`https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(w)}?redirect=true`);
+          ok = r.ok || r.status === 404;
           data = r.ok ? await r.json() : null;
         } catch (e) { data = null; }
         wikiCache.set(key, data);
+        if (ok && window.qdaTrCache) {
+          // Yalnız lazım olan dilləri saxla (yer qənaəti)
+          let keep = null;
+          if (data) { keep = {}; ['de', 'en', 'ru', 'tr', 'az'].forEach(l => { if (data[l]) keep[l] = data[l]; }); if (!Object.keys(keep).length) keep = null; }
+          try { const js = keep ? JSON.stringify(keep) : '∅'; if (js.length < 80000) window.qdaTrCache.put('wk|' + key, js); } catch (e) {}
+        }
       }
       const entries = data && (data[lang] || null);
       if (entries && entries.length) return { word: w, entries };
