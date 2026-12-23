@@ -8,7 +8,16 @@
   try { knownLang = JSON.parse(localStorage.getItem(KLANG_KEY) || '{}') || {}; } catch (e) {}
   const saveKnown = () => { try { localStorage.setItem(KNOWN_KEY, JSON.stringify([...known])); localStorage.setItem(KLANG_KEY, JSON.stringify(knownLang)); } catch (e) {} };
   // Mətnin dilini təxmin et (köhnə qeydlər və sənədlər üçün)
+  // Nəticə yadda saxlanır: eyni cümlə üçün dil təkrar hesablanmır (böyük kitablarda sürət)
+  const glCache = new Map();
   function guessLang(text) {
+    const key = String(text || '');
+    if (key.length <= 400) { const c = glCache.get(key); if (c !== undefined) return c; }
+    const r = guessLangRaw(key);
+    if (key.length <= 400) { if (glCache.size > 30000) glCache.clear(); glCache.set(key, r); }
+    return r;
+  }
+  function guessLangRaw(text) {
     const t = String(text || '').toLowerCase();
     if (/[а-яё]/.test(t)) return 'ru';
     const ws = t.match(/\p{L}+/gu) || [];

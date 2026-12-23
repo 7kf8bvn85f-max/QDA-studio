@@ -76,19 +76,25 @@
   }
 
   // ---------- Mənbə cümlələri ----------
+  let sentCache = { key: '', list: [] };
   function sentences() {
     const src = P.src;
+    const nd = (typeof state !== 'undefined' && state.docs) ? state.docs.reduce((a, d) => a + d.id + (d.pages?.length || 0), '') : '';
+    const key = src + P.lang + nd + '|' + (localStorage.getItem('qda_videos_v1') || '').length;
+    if (sentCache.key === key) return sentCache.list;
     let arr = [];
     if (src === 'all' || src === 'docs') arr = arr.concat(window.qdaAllSentences ? window.qdaAllSentences('docs') : []);
     if (src === 'all' || src === 'video') arr = arr.concat(window.qdaAllSentences ? window.qdaAllSentences('video') : []);
     const seen = new Set();
-    return arr.filter(x => {
+    const out = arr.filter(x => {
       const t = x.text.trim(); const n = words(t).length;
       if (n < 3 || n > 16 || seen.has(t)) return false;
       seen.add(t);
       const g = window.qdaLang?.guess(t) || '';
       return g ? g === P.lang : P.lang === 'de';
     });
+    sentCache = { key, list: out };
+    return out;
   }
   // Zəif cümlələrə üstünlük ver (aralıqlı təkrar sadə forması)
   function pickSentence(list) {
@@ -209,22 +215,32 @@
   // ---------- 5. Hazır ifadələr (chunks) ----------
   const STOP = new Set('der die das den dem des ein eine einen einem einer und oder aber ist sind war es er sie ich du wir ihr the a an and or of to is are was it i you he she we they и в на не что это я ты он она мы bir ve bu da de ile'.split(' '));
   let chunkLimit = 30, chunkOpen = '';
+  let chunkCache = { key: '', list: [] };
   function chunks() {
+    const sents = sentences();
+    const key = P.src + P.lang + sents.length + ':' + (sents[0]?.text || '') + (sents[sents.length - 1]?.text || '');
+    if (chunkCache.key === key) return chunkCache.list;
     const cnt = new Map();
-    sentences().forEach(x => {
+    sents.forEach(x => {
       const w = String(x.text).match(/[\p{L}']+/gu) || [];
+      const low = w.map(s => s.toLowerCase());
       for (let n = 2; n <= 4; n++) for (let i = 0; i + n <= w.length; i++) {
-        const seg = w.slice(i, i + n), low = seg.map(s => s.toLowerCase());
-        if (low.every(s => STOP.has(s)) || STOP.has(low[n - 1]) && n === 2) continue;
-        const k = seg.join(' ');
-        const kk = k.toLowerCase();
-        const c = cnt.get(kk) || { t: k, n: 0, ex: x.text }; c.n++; cnt.set(kk, c);
+        const sl = low.slice(i, i + n);
+        if (sl.every(s => STOP.has(s)) || (n === 2 && STOP.has(sl[1]))) continue;
+        const kk = sl.join(' ');
+        const c = cnt.get(kk);
+        if (c) c.n++; else cnt.set(kk, { t: w.slice(i, i + n).join(' '), n: 1, ex: x.text });
       }
     });
-    let arr = [...cnt.values()].filter(c => c.n >= 2);
-    // uzun ifadə qısanı eyni sayda əhatə edirsə — qısanı at
-    arr = arr.filter(c => !arr.some(d => d !== c && d.n >= c.n && d.t.length > c.t.length && d.t.toLowerCase().includes(c.t.toLowerCase())));
-    return arr.sort((a, b) => b.n * b.t.split(' ').length - a.n * a.t.split(' ').length);
+    const score = (c) => c.n * c.t.split(' ').length;
+    // Yalnız ən güclü namizədlər (sürət üçün), sonra uzun ifadənin içində eyni sayda olan qısanı at
+    let arr = [];
+    cnt.forEach(c => { if (c.n >= 2) arr.push(c); });
+    arr = arr.sort((a, b) => score(b) - score(a)).slice(0, 800);
+    const lows = arr.map(c => c.t.toLowerCase());
+    arr = arr.filter((c, i) => !arr.some((d, j) => j !== i && d.n >= c.n && lows[j].length > lows[i].length && (' ' + lows[j] + ' ').includes(' ' + lows[i] + ' ')));
+    chunkCache = { key, list: arr };
+    return arr;
   }
   function renderChunk() {
     const body = $('spBody');
