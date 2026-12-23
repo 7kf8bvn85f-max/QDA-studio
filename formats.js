@@ -95,23 +95,68 @@
   window.qdaExtractText = extractText;
 
   // ================= Tərcümə: daimi keş + limit xəbərdarlığı =================
+  // Əsas yaddaş: IndexedDB (~50 MB-a qədər). Alınmasa — köhnə kiçik yaddaş (localStorage).
   const TC_KEY = 'qda_tr_cache_v1';
-  let tc = {};
-  try { tc = JSON.parse(localStorage.getItem(TC_KEY) || '{}') || {}; } catch (e) { tc = {}; }
-  let tcDirty = false;
-  const saveTc = () => {
-    if (!tcDirty) return; tcDirty = false;
-    let json = JSON.stringify(tc);
-    // ~2.5 MB-dan böyükdürsə, ən köhnələri sil (localStorage limiti ~5 MB)
-    if (json.length > 2500000) { const keys = Object.keys(tc); keys.slice(0, Math.ceil(keys.length / 3)).forEach(k => delete tc[k]); json = JSON.stringify(tc); }
-    try { localStorage.setItem(TC_KEY, json); }
-    catch (e) { const keys = Object.keys(tc); keys.slice(0, Math.ceil(keys.length / 2)).forEach(k => delete tc[k]); try { localStorage.setItem(TC_KEY, JSON.stringify(tc)); } catch (er) {} }
-  };
-  let tcTimer = 0;
-  const markTc = () => { tcDirty = true; clearTimeout(tcTimer); tcTimer = setTimeout(saveTc, 800); };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveTc(); });
-  setInterval(saveTc, 5000);
-  window.addEventListener('pagehide', saveTc);
+  const MAX_ENTRIES = 400000;          // təxminən 50 MB
+  const mem = new Map();               // son istifadə olunanlar (sürət üçün)
+  const memPut = (k, v) => { mem.delete(k); mem.set(k, v); if (mem.size > 3000) mem.delete(mem.keys().next().value); };
+  let lsTc = null;                     // ehtiyat rejimi
+  const lsSave = () => { try { localStorage.setItem(TC_KEY, JSON.stringify(lsTc)); } catch (e) { const ks = Object.keys(lsTc); ks.slice(0, ks.length >> 1).forEach(k => delete lsTc[k]); try { localStorage.setItem(TC_KEY, JSON.stringify(lsTc)); } catch (er) {} } };
+  let lsTimer = 0;
+  const useLs = () => { if (!lsTc) { try { lsTc = JSON.parse(localStorage.getItem(TC_KEY) || '{}') || {}; } catch (e) { lsTc = {}; } } };
+  let dbP = null, puts = 0;
+  function db() {
+    if (dbP) return dbP;
+    dbP = new Promise((res, rej) => {
+      if (!window.indexedDB) return rej(new Error('no idb'));
+      const rq = indexedDB.open('qda_tr_v1', 1);
+      rq.onupgradeneeded = () => { const st = rq.result.createObjectStore('tr'); st.createIndex('t', 't'); };
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => rej(rq.error);
+      rq.onblocked = () => rej(new Error('blocked'));
+    }).catch((e) => { useLs(); return null; });
+    return dbP;
+  }
+  const reqP = (rq) => new Promise((res, rej) => { rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
+  async function tcGet(k) {
+    if (mem.has(k)) return mem.get(k);
+    const d = await db();
+    if (!d) { useLs(); return lsTc[k] || ''; }
+    try { const r = await reqP(d.transaction('tr').objectStore('tr').get(k)); if (r && r.v) { memPut(k, r.v); return r.v; } } catch (e) {}
+    return '';
+  }
+  async function tcPut(k, v) {
+    memPut(k, v);
+    const d = await db();
+    if (!d) { useLs(); lsTc[k] = v; clearTimeout(lsTimer); lsTimer = setTimeout(lsSave, 800); return; }
+    try { d.transaction('tr', 'readwrite').objectStore('tr').put({ v, t: Date.now() }, k); } catch (e) {}
+    if (++puts % 500 === 0) trim();
+  }
+  async function tcCount() {
+    const d = await db();
+    if (!d) { useLs(); return Object.keys(lsTc).length; }
+    try { return await reqP(d.transaction('tr').objectStore('tr').count()); } catch (e) { return 0; }
+  }
+  async function trim() {
+    const d = await db(); if (!d) return;
+    const n = await tcCount();
+    if (n <= MAX_ENTRIES) return;
+    let del = n - Math.floor(MAX_ENTRIES * 0.9);
+    const tx = d.transaction('tr', 'readwrite');
+    tx.objectStore('tr').index('t').openCursor().onsuccess = (e) => { const c = e.target.result; if (c && del-- > 0) { c.delete(); c.continue(); } };
+  }
+  // Köhnə kiçik yaddaşdakı tərcümələri IndexedDB-yə köçür (bir dəfə)
+  (async () => {
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(TC_KEY) || 'null'); } catch (e) {}
+    if (!old || typeof old !== 'object') return;
+    const d = await db(); if (!d) return;
+    const tx = d.transaction('tr', 'readwrite'); const st = tx.objectStore('tr');
+    const now = Date.now(); let i = 0;
+    Object.entries(old).forEach(([k, v]) => { if (v) st.put({ v, t: now - 1e6 + (i++) }, k); });
+    tx.oncomplete = () => { try { localStorage.removeItem(TC_KEY); } catch (e) {} };
+  })();
+  window.qdaTrCache = { get: tcGet, put: tcPut, count: tcCount };
   const stats = { ok: 0, fail: 0, lastErr: '', quota: false };
   let warned = 0;
   const _ft = window.fetchTranslation;
@@ -120,11 +165,11 @@
       const clean = String(text || '').trim();
       if (!clean) return '';
       const key = (langPair || '') + '|' + clean;
-      if (clean.length <= 2000 && tc[key]) { stats.hit = (stats.hit || 0) + 1; return tc[key]; }
+      if (clean.length <= 2000) { const c = await tcGet(key); if (c) { stats.hit = (stats.hit || 0) + 1; return c; } }
       let out = '';
       try { out = await _ft.apply(this, arguments); } catch (e) { out = ''; }
       if (out && /MYMEMORY WARNING|YOU USED ALL AVAILABLE FREE|QUERY LENGTH LIMIT|INVALID LANGUAGE PAIR/i.test(out)) { stats.quota = /FREE/i.test(out); stats.lastErr = out.slice(0, 120); out = ''; }
-      if (out) { stats.ok++; if (clean.length <= 2000) { delete tc[key]; tc[key] = out; markTc(); } }
+      if (out) { stats.ok++; if (clean.length <= 2000) tcPut(key, out); }
       else {
         stats.fail++;
         if (window.__qdaQuota && Date.now() - window.__qdaQuota < 10000) stats.quota = true;
@@ -150,7 +195,7 @@
       probe('https://api.mymemory.translated.net/get?q=Hund&langpair=de|az', d => d?.responseData?.translatedText)
     ]);
     box.innerHTML = `<div class="text-xs space-y-1"><p><b>Google:</b> ${g}</p><p><b>MyMemory (ehtiyat):</b> ${m}</p>
-      <p class="text-slate-500">Bu sessiyada: ${stats.ok} uğurlu, ${stats.fail} alınmayan tərcümə${stats.lastErr ? ' · son xəta: ' + esc(stats.lastErr) : ''}. Yaddaşdan götürülən: ${stats.hit || 0}. Telefonda yadda saxlanmış tərcümə: ${Object.keys(tc).length}.</p>
+      <p class="text-slate-500">Bu sessiyada: ${stats.ok} uğurlu, ${stats.fail} alınmayan tərcümə${stats.lastErr ? ' · son xəta: ' + esc(stats.lastErr) : ''}. Yaddaşdan götürülən: ${stats.hit || 0}. Telefonda yadda saxlanmış tərcümə: ${await tcCount()} (yaddaş: ${dbP && lsTc === null ? 'böyük, ~50 MB' : 'kiçik, ehtiyat'}).</p>
       <p class="text-[10.5px] text-slate-400">Google pulsuzdur, amma çox sorğu olanda müvəqqəti (adətən 10–60 dəq.) bloklaya bilər. MyMemory gündə ~5000 sözlük limitlidir. Hər ikisi ❌ olarsa — internet və ya limit; bir müddət sonra yenə yoxlayın. Bir dəfə tərcümə olunan sözlər telefonda yadda qalır və yenidən internet tələb etmir.</p></div>`;
   }
   window.qdaTrTest = testTranslation;
