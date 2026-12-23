@@ -77,21 +77,30 @@
     if (!clean || Date.now() < gFailUntil) return '';
     const key = sl + '|' + tl + '|' + clean;
     if (gCache.has(key)) return gCache.get(key);
-    try {
-      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 6000);
-      const r = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl || 'auto')}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean)}`, { signal: ctl.signal });
-      clearTimeout(to);
-      if (!r.ok) throw new Error('http ' + r.status);
-      const data = await r.json();
-      const out = (Array.isArray(data?.[0]) ? data[0] : []).map(x => (x && x[0]) || '').join('').trim();
-      if (!out) throw new Error('empty');
-      if (gCache.size > 3000) gCache.clear();
-      gCache.set(key, out);
-      return out;
-    } catch (e) {
-      gFailUntil = Date.now() + 60000; // 1 dəqiqə MyMemory ilə davam et
-      return '';
+    const urls = [
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl || 'auto')}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean)}`,
+      `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(sl || 'auto')}&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(clean)}`
+    ];
+    for (const url of urls) {
+      try {
+        const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 6000);
+        const r = await fetch(url, { signal: ctl.signal });
+        clearTimeout(to);
+        if (!r.ok) throw new Error('http ' + r.status);
+        const data = await r.json();
+        let out = '';
+        if (Array.isArray(data?.[0]) && Array.isArray(data[0][0])) out = data[0].map(x => (x && x[0]) || '').join('');
+        else if (Array.isArray(data)) out = data.map(x => Array.isArray(x) ? x[0] : (typeof x === 'string' ? x : '')).join(' ');
+        else if (data?.sentences) out = data.sentences.map(x => x.trans || '').join('');
+        out = String(out || '').trim();
+        if (!out) throw new Error('empty');
+        if (gCache.size > 3000) gCache.clear();
+        gCache.set(key, out);
+        return out;
+      } catch (e) { /* növbəti ünvan */ }
     }
+    gFailUntil = Date.now() + 20000; // 20 san. ehtiyat (MyMemory) ilə davam et
+    return '';
   }
   window.qdaGoogleTr = googleTr;
   const _fetchTr = fetchTranslation;

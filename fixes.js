@@ -34,7 +34,7 @@
       const data = await res.json();
       const tr = data?.responseData?.translatedText || '';
       if (Number(data?.responseStatus) !== 200 || /MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID LANGUAGE PAIR/i.test(tr)) {
-        if (/MYMEMORY WARNING/i.test(tr)) showToast('Pulsuz gündəlik tərcümə limiti bitib — Google Translate linkindən istifadə edin');
+        if (/MYMEMORY WARNING/i.test(tr)) window.__qdaQuota = Date.now(), showToast('Pulsuz gündəlik tərcümə limiti bitib — Google Translate linkindən istifadə edin');
         return '';
       }
       translationCache.set(key, tr);

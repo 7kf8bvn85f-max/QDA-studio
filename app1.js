@@ -776,7 +776,9 @@
                 pages.push({ page: i, text: text || '(Bu səhifədə çıxarıla bilən mətn tapılmadı — skan olunmuş şəkil ola bilər.)' });
               }
             } else {
-              const txt = new TextDecoder('utf-8').decode(rawBuf);
+              let txt = (window.qdaExtractText && /^(docx|epub|html?|xhtml|srt|vtt|rtf|odt)$/.test(ext))
+                ? await window.qdaExtractText(ext, rawBuf, (m) => setLoading(true, `"${file.name}" — ${m}`))
+                : new TextDecoder('utf-8').decode(rawBuf);
               // Böyük mətni ~2500 simvolluq səhifələrə böl (abzas/sətir sərhədində)
               const parts = txt.split(/\n+/).map(t => t.trim()).filter(Boolean);
               const chunks = [];
