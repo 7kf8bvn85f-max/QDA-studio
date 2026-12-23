@@ -483,15 +483,21 @@
   let pinned = localStorage.getItem('qda_vid_pin') !== '0';
   function layoutPin() {
     const wrap = $('vidPlayerWrap'), sp = $('vidSpacer');
-    const on = pinned && !wrap.classList.contains('hidden') && state.activeTab === 'video';
-    wrap.classList.toggle('vid-fixed', on);
+    const can = pinned && !wrap.classList.contains('hidden') && state.activeTab === 'video';
+    // Səhifənin yuxarısında video öz yerində durur (link/altyazı hissəsi görünsün); aşağı sürüşdürəndə yuxarıda sabitlənir
+    const isFixed = wrap.classList.contains('vid-fixed');
+    const natTop = isFixed ? sp.getBoundingClientRect().top : wrap.getBoundingClientRect().top;
+    const on = can && natTop <= 0;
+    if (on !== isFixed) wrap.classList.toggle('vid-fixed', on);
     if (on) {
       const h = wrap.offsetHeight;
       sp.style.height = h + 'px'; sp.classList.remove('hidden');
-      document.documentElement.style.setProperty('--vidH', h + 'px');
-    } else { sp.classList.add('hidden'); document.documentElement.style.setProperty('--vidH', '0px'); }
+    } else sp.classList.add('hidden');
+    document.documentElement.style.setProperty('--vidH', can ? wrap.offsetHeight + 'px' : '0px');
     const pb = $('vidPinBtn'); if (pb) pb.className = `px-2 py-1 rounded ${pinned ? 'bg-emerald-600' : 'bg-slate-700'}`;
   }
+  let pinRaf = 0;
+  window.addEventListener('scroll', () => { if (pinRaf) return; pinRaf = requestAnimationFrame(() => { pinRaf = 0; layoutPin(); }); }, { passive: true });
   new ResizeObserver(() => layoutPin()).observe($('vidPlayerWrap'));
   window.addEventListener('resize', layoutPin);
   new MutationObserver(layoutPin).observe($('vidPlayerWrap'), { attributes: true, attributeFilter: ['class'] });
