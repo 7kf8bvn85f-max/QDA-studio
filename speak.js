@@ -344,7 +344,7 @@
 
 
   // ---------- Qarışıq sözlərdən cümlə qur ----------
-  let bCur = null, bPool = [], bPicked = [], bDone = false, bHint = false;
+  let bCur = null, bPool = [], bPicked = [], bDone = false, bHint = false, bRes = '';
   const dayKey = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
   function bStat() {
     const b = P.build && P.build.v === 2 ? P.build : (P.build = { v: 2, ok: 0, bad: 0, day: dayKey(), dok: 0, dbad: 0 });
@@ -503,11 +503,13 @@
     body.querySelector('[data-sp-bnext]').onclick = () => { stopListen(); bNew(list); renderBuild(); };
     body.querySelector('[data-sp-say]').onclick = () => say(bCur.text);
     body.querySelector('[data-sp-bhint]').onclick = () => { bHint = !bHint; renderBuild(); };
-    body.querySelector('[data-sp-bshow]').onclick = () => { bPicked = bPool.map((o, k) => k).sort((a, b) => bPool[a].i - bPool[b].i); bDone = 'shown'; bCount(false); renderBuild(); body.querySelector('[data-sp-bres]').innerHTML = `<p class="text-sm text-slate-700">Düzgün cümlə: <b>${esc(bCur.text)}</b></p>`; };
+    body.querySelector('[data-sp-bshow]').onclick = () => { bPicked = bPool.map((o, k) => k).sort((a, b) => bPool[a].i - bPool[b].i); bDone = 'shown'; bCount(false); bRes = `<p class="text-sm text-slate-700">Düzgün cümlə: <b>${esc(bCur.text)}</b></p>`; renderBuild(); };
     body.querySelector('[data-sp-bcheck]').onclick = check;
     body.querySelector('[data-sp-breset]').onclick = () => { if (!confirm('Düz/səhv nəticələri sıfırlansın?')) return; P.build = null; bStat(); saveP(); renderBuild(); };
     if (bHint) fetchTranslation(bCur.text, P.lang + '|' + tl()).then(t => { const el = body.querySelector('[data-sp-btr]'); if (el) el.textContent = '💡 ' + (t || 'tərcümə alınmadı'); });
     micUi(body, bCur.text, (sc) => saveScore(bCur.text, sc));
+    if (!bDone) bRes = '';
+    else if (bRes) body.querySelector('[data-sp-bres]').innerHTML = bRes; // yadda qalan nəticə/izah — yenidən hesablanmır
     function check() {
       if (bPicked.length < bPool.length) { body.querySelector('[data-sp-bres]').innerHTML = `<p class="text-xs text-amber-700">Hələ ${bPool.length - bPicked.length} söz qalıb.</p>`; return; }
       const got = bPicked.map(pi => bPool[pi].w.toLowerCase());
@@ -526,16 +528,47 @@
             <p class="font-bold mb-1">🧐 Niyə səhvdir?</p>${ex.map(x => x === '§rule' ? '<p class="font-bold mt-1.5 mb-0.5" style="color:#9a3412">📘 Qayda:</p>' : `<p class="mb-1">• ${x}</p>`).join('')}</div>
           <p class="text-[11px] text-rose-600 mt-1">Qırmızı sözə toxunub geri qaytarın və yenidən cəhd edin, və ya "👁 Cavab".</p>`;
       }
+      bRes = res.innerHTML; saveCur();
     }
   }
 
+
+  // ---------- Sessiyanın yadda saxlanması: proqramdan çıxıb girəndə məşq qaldığı yerdən davam edir ----------
+  const CUR_KEY = 'qda_speak_cur_v1';
+  let restored = false;
+  function saveCur() {
+    if (!restored) return;
+    lsSet(CUR_KEY, {
+      lang: P.lang, src: P.src, rev: revCur?.text || '', qa: qaCur?.text || '', qaShow, chunk: chunkOpen,
+      minWords, mw: [...mwTr].filter(e => e[1]).slice(-40),
+      b: bCur ? { t: bCur.text, pool: bPool, picked: bPicked, done: bDone, hint: bHint, counted: bCounted, res: bRes } : null
+    });
+  }
+  function restoreCur() {
+    if (restored) return; restored = true;
+    const c = lsGet(CUR_KEY, null);
+    if (!c || c.lang !== P.lang || c.src !== P.src) return;
+    const list = sentences();
+    const find = (t) => t && list.find(x => x.text === t);
+    revCur = find(c.rev) || null;
+    qaCur = find(c.qa) || null; qaShow = !!c.qaShow;
+    chunkOpen = c.chunk || '';
+    if (Array.isArray(c.minWords)) minWords = c.minWords;
+    (c.mw || []).forEach(e => mwTr.set(e[0], e[1]));
+    const b = c.b && find(c.b.t);
+    if (b && Array.isArray(c.b.pool)) { bCur = b; bPool = c.b.pool; bPicked = c.b.picked || []; bDone = c.b.done || false; bHint = !!c.b.hint; bCounted = !!c.b.counted; bRes = c.b.res || ''; }
+  }
+  host.addEventListener('click', () => setTimeout(saveCur, 60)); // hər toxunuşdan sonra vəziyyəti saxla
+
   function render() {
+    restoreCur();
     shell();
     if (P.mode === 'qa') renderQa();
     else if (P.mode === 'chunk') renderChunk();
     else if (P.mode === 'min') renderMin();
     else if (P.mode === 'build') renderBuild();
     else renderRev();
+    saveCur();
   }
   const origSwitch = window.switchTab;
   if (typeof origSwitch === 'function') {
