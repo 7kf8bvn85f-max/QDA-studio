@@ -345,7 +345,28 @@
 
   // ---------- Qarışıq sözlərdən cümlə qur ----------
   let bCur = null, bPool = [], bPicked = [], bDone = false, bHint = false;
-  const bStat = () => P.build || (P.build = { ok: 0, all: 0 });
+  const dayKey = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
+  function bStat() {
+    const b = P.build && P.build.v === 2 ? P.build : (P.build = { v: 2, ok: 0, bad: 0, day: dayKey(), dok: 0, dbad: 0 });
+    if (b.day !== dayKey()) { b.day = dayKey(); b.dok = 0; b.dbad = 0; }
+    return b;
+  }
+  let bCounted = false; // hər cümlə yalnız bir dəfə sayılır: ilk yoxlama nəticəsi
+  function bCount(ok) {
+    if (bCounted) return; bCounted = true;
+    const b = bStat(); if (ok) { b.ok++; b.dok++; } else { b.bad++; b.dbad++; } saveP();
+  }
+  function bScoreHtml() {
+    const b = bStat(), all = b.ok + b.bad, dall = b.dok + b.dbad;
+    const pc = all ? Math.round(b.ok / all * 100) : 0;
+    return `<div class="rounded-xl p-2 mb-2 border border-slate-200 bg-slate-50">
+      <div class="flex items-center gap-2 text-[12px] font-bold">
+        <span style="color:#059669">✅ Düz: ${b.dok}</span><span style="color:#e11d48">❌ Səhv: ${b.dbad}</span><span class="text-slate-500 font-semibold">bu gün</span>
+        <button type="button" data-sp-breset class="ml-auto text-[10px] font-semibold text-slate-400 underline">sıfırla</button></div>
+      ${all ? `<div class="flex h-2 rounded-full overflow-hidden mt-1.5 bg-slate-200"><div style="width:${pc}%;background:#10b981"></div><div style="width:${100 - pc}%;background:#f43f5e"></div></div>
+      <p class="text-[10px] text-slate-500 mt-1">Ümumi: ${b.ok} düz, ${b.bad} səhv — <b>${pc}%</b> düzgün (${all} cümlə)</p>` : '<p class="text-[10px] text-slate-400 mt-1">Hər cümlənin ilk yoxlaması sayılır. "👁 Cavab"a baxmaq səhv sayılır.</p>'}
+    </div>`;
+  }
   function bTokens(t) { return String(t).match(/[\p{L}\p{N}'’-]+/gu) || []; }
   function bNew(list) {
     const cand = list.filter(x => { const n = bTokens(x.text).length; return n >= 3 && n <= 12; });
@@ -362,7 +383,7 @@
       for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
       if (order.some((o, k) => o.i !== k)) break;
     }
-    bPool = order; bPicked = []; bDone = false; bHint = false;
+    bPool = order; bPicked = []; bDone = false; bHint = false; bCounted = false;
   }
   let lowCache = { key: '', set: new Set() };
   function bLowSet() {
@@ -384,7 +405,7 @@
     const target = bTokens(bCur.text);
     const chip = (o, k, where) => `<button type="button" data-sp-b${where}="${k}" class="text-[15px] font-bold px-3 py-2 rounded-xl border shadow-sm" style="${where === 'pick' ? 'background:#eef2ff;border-color:#a5b4fc;color:#312e81' : 'background:#fff;border-color:#cbd5e1;color:#0f172a'}">${esc(o.w)}</button>`;
     const used = new Set(bPicked);
-    body.innerHTML = `<p class="text-[11px] text-slate-500 mb-1">Sözləri düzgün ardıcıllıqla toxunaraq cümləni qurun · ${esc(bCur.meta || '')} · ${target.length} söz${st.all ? ` · nəticə: ${st.ok}/${st.all}` : ''}</p>
+    body.innerHTML = bScoreHtml() + `<p class="text-[11px] text-slate-500 mb-1">Sözləri düzgün ardıcıllıqla toxunaraq cümləni qurun · ${esc(bCur.meta || '')} · ${target.length} söz</p>
       <div data-sp-bline class="min-h-[56px] p-2 mb-2 rounded-xl border-2 border-dashed flex flex-wrap gap-1.5 items-center" style="border-color:${bDone ? (bDone === 'ok' ? '#10b981' : '#f43f5e') : '#c7d2fe'};background:${bDone === 'ok' ? '#ecfdf5' : bDone === 'bad' ? '#fff1f2' : '#f8fafc'}">
         ${bPicked.length ? bPicked.map((pi, k) => chip(bPool[pi], k, 'pick')).join('') : '<span class="text-xs text-slate-400">Aşağıdakı sözlərə toxunun ↓ (geri qaytarmaq üçün buradakı sözə toxunun)</span>'}
       </div>
@@ -402,8 +423,9 @@
     body.querySelector('[data-sp-bnext]').onclick = () => { stopListen(); bNew(list); renderBuild(); };
     body.querySelector('[data-sp-say]').onclick = () => say(bCur.text);
     body.querySelector('[data-sp-bhint]').onclick = () => { bHint = !bHint; renderBuild(); };
-    body.querySelector('[data-sp-bshow]').onclick = () => { bPicked = bPool.map((o, k) => k).sort((a, b) => bPool[a].i - bPool[b].i); bDone = 'shown'; renderBuild(); body.querySelector('[data-sp-bres]').innerHTML = `<p class="text-sm text-slate-700">Düzgün cümlə: <b>${esc(bCur.text)}</b></p>`; };
+    body.querySelector('[data-sp-bshow]').onclick = () => { bPicked = bPool.map((o, k) => k).sort((a, b) => bPool[a].i - bPool[b].i); bDone = 'shown'; bCount(false); renderBuild(); body.querySelector('[data-sp-bres]').innerHTML = `<p class="text-sm text-slate-700">Düzgün cümlə: <b>${esc(bCur.text)}</b></p>`; };
     body.querySelector('[data-sp-bcheck]').onclick = check;
+    body.querySelector('[data-sp-breset]').onclick = () => { if (!confirm('Düz/səhv nəticələri sıfırlansın?')) return; P.build = null; bStat(); saveP(); renderBuild(); };
     if (bHint) fetchTranslation(bCur.text, P.lang + '|' + tl()).then(t => { const el = body.querySelector('[data-sp-btr]'); if (el) el.textContent = '💡 ' + (t || 'tərcümə alınmadı'); });
     micUi(body, bCur.text, (sc) => saveScore(bCur.text, sc));
     function check() {
@@ -411,7 +433,7 @@
       const got = bPicked.map(pi => bPool[pi].w.toLowerCase());
       const want = target.map(w => w.toLowerCase());
       const ok = got.every((w, k) => w === want[k]);
-      const s2 = bStat(); s2.all++; if (ok) s2.ok++; saveP();
+      bCount(ok);
       bDone = ok ? 'ok' : 'bad';
       renderBuild();
       const res = body.querySelector('[data-sp-bres]');
