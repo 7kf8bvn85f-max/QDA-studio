@@ -112,12 +112,13 @@
   }
 
   // ---------- Ümumi görünüş ----------
-  const MODES = [['rev', '🔁 Tərcümədən danış'], ['qa', '❓ Sual-cavab'], ['chunk', '🧩 İfadələr'], ['min', '⏱ 1 dəqiqə'], ['build', '🧱 Qarışıq sözlərdən cümlə qur']];
+  const MODES = [['rev', '🔁 Tərcümədən danış'], ['qa', '❓ Sual-cavab'], ['chunk', '🧩 İfadələr'], ['min', '⏱ 1 dəqiqə'], ['start', '🚀 Cümlə başlanğıcları'], ['build', '🧱 Cümlə qur (qarışıq)']];
   function shell() {
-    const tab = (k, t) => `<button type="button" data-sp-mode="${k}" class="text-[11.5px] font-bold px-2 py-2 rounded-lg border ${k === 'build' ? 'col-span-2' : ''}" style="${P.mode === k ? 'background:#4f46e5;color:#fff;border-color:#4f46e5' : 'background:#fff;color:#334155;border-color:#cbd5e1'}">${t}</button>`;
+    const tab = (k, t) => `<button type="button" data-sp-mode="${k}" class="text-[11.5px] font-bold px-2 py-2 rounded-lg border " style="${P.mode === k ? 'background:#4f46e5;color:#fff;border-color:#4f46e5' : 'background:#fff;color:#334155;border-color:#cbd5e1'}">${t}</button>`;
     host.innerHTML = `<div class="max-w-3xl mx-auto space-y-3">
       <div class="bg-white border border-indigo-200 rounded-xl p-3">
-        <h2 class="text-sm font-bold text-slate-900">🗣 Danışıq məşqi</h2>
+        <div class="flex items-center gap-2"><h2 class="text-sm font-bold text-slate-900">🗣 Danışıq məşqi</h2>
+          <button type="button" data-sp-undo class="ml-auto text-[11px] font-bold px-2.5 py-1 rounded-lg border" style="${undoStack.length ? 'background:#fff7ed;border-color:#fdba74;color:#9a3412' : 'background:#f8fafc;border-color:#e2e8f0;color:#cbd5e1'}" ${undoStack.length ? '' : 'disabled'}>↶ Geri al${undoStack.length ? ` (${undoStack.length})` : ''}</button></div>
         <p class="text-[11px] text-slate-500 mb-2">Sənəd və video altyazılarınızdakı cümlələrlə səsli məşq. ${SR ? '' : '<b class="text-rose-600">Bu cihazda nitq tanıma yoxdur — "🎙 Yaz" ilə öz səsinizi yazıb dinləyə bilərsiniz.</b>'}</p>
         <div class="grid grid-cols-2 gap-1.5 mb-2">${MODES.map(m => tab(m[0], m[1])).join('')}</div>
         <div class="flex gap-1.5">
@@ -128,6 +129,7 @@
       </div>
       <div id="spBody" class="bg-white border border-slate-200 rounded-xl p-3"></div></div>`;
     host.querySelectorAll('[data-sp-mode]').forEach(b => b.onclick = () => { stopListen(); stopMinute(); P.mode = b.dataset.spMode; saveP(); render(); });
+    host.querySelector('[data-sp-undo]').onclick = undo;
     host.querySelector('[data-sp-lang]').onchange = (e) => { P.lang = e.target.value; saveP(); render(); };
     host.querySelector('[data-sp-src]').onchange = (e) => { P.src = e.target.value; saveP(); render(); };
   }
@@ -533,6 +535,102 @@
   }
 
 
+
+  // ---------- 🚀 Cümlə başlanğıcları: cümlələrin ən çox hansı sözlərlə başladığı ----------
+  let stN = 2, stOpen = '', stLimit = 25;
+  let stCache = { key: '', data: null };
+  function startsData() {
+    const list = sentences();
+    const key = list.length + ':' + (list[0]?.text || '') + (list[list.length - 1]?.text || '');
+    if (stCache.key === key) return stCache.data;
+    const maps = { 1: new Map(), 2: new Map(), 3: new Map() };
+    list.forEach(x => {
+      const t = String(x.text).match(/[\p{L}\p{N}'’-]+/gu) || [];
+      for (let n = 1; n <= 3; n++) {
+        if (t.length < n + 1) continue; // başlanğıcdan sonra ən azı bir söz olsun
+        const seg = t.slice(0, n);
+        const k = seg.join(' ').toLowerCase();
+        const m = maps[n]; const c = m.get(k);
+        if (c) { c.n++; if (c.ex.length < 6) c.ex.push(x); } else m.set(k, { t: seg.join(' '), n: 1, ex: [x] });
+      }
+    });
+    const data = { total: list.length };
+    [1, 2, 3].forEach(n => { data[n] = [...maps[n].values()].filter(c => c.n >= 2).sort((a, b) => b.n - a.n); });
+    stCache = { key, data };
+    return data;
+  }
+  function renderStart() {
+    const body = $('spBody');
+    const d = startsData();
+    if (!d.total) { body.innerHTML = empty(); return; }
+    const arr = d[stN] || [];
+    const tabB = (n, t) => `<button type="button" data-sp-stn="${n}" class="flex-1 text-xs font-bold py-1.5 rounded-lg border" style="${stN === n ? 'background:#0ea5e9;color:#fff;border-color:#0ea5e9' : 'background:#fff;color:#334155;border-color:#cbd5e1'}">${t}</button>`;
+    const max = arr[0]?.n || 1;
+    body.innerHTML = `<p class="text-[11px] text-slate-500 mb-2">Mətnlərinizdəki ${d.total} cümlənin ən çox hansı sözlərlə başladığı. Danışığa bu hazır başlanğıclarla başlamaq ən asan yoldur. Toxunun → tərcümə, nümunələr, 🔊, 🎤.</p>
+      <div class="flex gap-1.5 mb-2">${tabB(1, 'İlk 1 söz')}${tabB(2, 'İlk 2 söz')}${tabB(3, 'İlk 3 söz')}</div>
+      ${arr.length ? arr.slice(0, stLimit).map((c, i) => `<div class="border-b border-slate-100 py-1.5" data-sp-st="${i}">
+        <button type="button" data-sp-sttap class="w-full text-left">
+          <div class="flex items-center justify-between gap-2"><span class="text-sm font-bold text-slate-900">${i + 1}. ${esc(c.t)} …</span><span class="text-[11px] text-slate-500 shrink-0">${c.n} cümlə · ${Math.round(c.n / d.total * 100)}%</span></div>
+          <div class="h-1 rounded-full bg-slate-100 mt-1"><div class="h-1 rounded-full" style="width:${Math.max(4, c.n / max * 100)}%;background:#38bdf8"></div></div>
+        </button>
+        ${stOpen === c.t.toLowerCase() ? `<div class="mt-1.5 p-2 rounded-lg bg-sky-50 border border-sky-200">
+          <p data-sp-sttr class="text-sm font-semibold text-emerald-800">…</p>
+          <div class="flex flex-wrap gap-1.5 my-1.5">${btn('data-sp-stsay', '🔊 Dinlə')}${btn('data-sp-mic', '🎤 Təkrar et', MIC)}${window.qdaKnown ? window.qdaKnown.btn(c.t) : ''}</div>
+          <div data-sp-out class="mb-1"></div>
+          <p class="text-[11px] font-bold text-slate-600 mt-1">Nümunələr:</p>
+          ${c.ex.map((x, k) => `<button type="button" data-sp-stex="${k}" class="block w-full text-left text-[12.5px] text-slate-800 py-1 border-b border-sky-100"><b>${esc(c.t)}</b>${esc(String(x.text).slice(String(x.text).toLowerCase().indexOf(c.t.toLowerCase()) + c.t.length))} <span class="text-[10px] text-slate-400">🔊 ${esc(x.meta || '')}</span></button>`).join('')}
+        </div>` : ''}</div>`).join('') : '<p class="text-xs text-slate-400 text-center py-4">Ən azı 2 dəfə təkrarlanan başlanğıc tapılmadı.</p>'}
+      ${arr.length > stLimit ? `<button type="button" data-sp-stmore class="w-full mt-2 text-xs font-semibold py-2 rounded-lg bg-slate-100">Daha 25 göstər (${arr.length - stLimit} qalıb)</button>` : ''}`;
+    body.querySelectorAll('[data-sp-stn]').forEach(b => b.onclick = () => { stN = +b.dataset.spStn; stOpen = ''; stLimit = 25; renderStart(); });
+    body.querySelectorAll('[data-sp-sttap]').forEach(b => b.onclick = () => { const c = arr[+b.closest('[data-sp-st]').dataset.spSt]; const k = c.t.toLowerCase(); stOpen = stOpen === k ? '' : k; stopListen(); renderStart(); });
+    const more = body.querySelector('[data-sp-stmore]'); if (more) more.onclick = () => { stLimit += 25; renderStart(); };
+    const open = arr.find(c => c.t.toLowerCase() === stOpen);
+    if (open) {
+      const box = body.querySelector(`[data-sp-st="${arr.indexOf(open)}"]`);
+      if (!box) return;
+      fetchTranslation(open.t, P.lang + '|' + tl()).then(t => { const el = box.querySelector('[data-sp-sttr]'); if (el) el.textContent = t || '—'; });
+      box.querySelector('[data-sp-stsay]').onclick = () => say(open.t);
+      box.querySelectorAll('[data-sp-stex]').forEach(b => b.onclick = () => say(open.ex[+b.dataset.spStex].text));
+      micUi(box, open.t, (sc) => saveScore('⧉' + open.t, sc));
+    }
+  }
+
+  // ---------- ↶ Geri al: Danışıq bölməsindəki son əməlləri geri qaytarır ----------
+  const undoStack = [];
+  function snap() {
+    return {
+      mode: P.mode, build: JSON.parse(JSON.stringify(P.build || null)),
+      rev: revCur, qa: qaCur, qaShow, chunkOpen, chunkLimit, minWords: minWords.slice(),
+      b: { cur: bCur, pool: bPool.slice(), picked: bPicked.slice(), done: bDone, hint: bHint, counted: bCounted, res: bRes },
+      st: { n: stN, open: stOpen, limit: stLimit }
+    };
+  }
+  const sig = (x) => JSON.stringify([x.mode, x.build, x.rev?.text, x.qa?.text, x.qaShow, x.chunkOpen, x.chunkLimit, x.minWords, x.b.cur?.text, x.b.pool, x.b.picked, x.b.done, x.b.hint, x.st]);
+  function undo() {
+    const x = undoStack.pop(); if (!x) return;
+    stopListen(); if (minRunning) stopMinute();
+    P.mode = x.mode; P.build = x.build; saveP();
+    revCur = x.rev; qaCur = x.qa; qaShow = x.qaShow; chunkOpen = x.chunkOpen; chunkLimit = x.chunkLimit; minWords = x.minWords;
+    bCur = x.b.cur; bPool = x.b.pool; bPicked = x.b.picked; bDone = x.b.done; bHint = x.b.hint; bCounted = x.b.counted; bRes = x.b.res;
+    stN = x.st.n; stOpen = x.st.open; stLimit = x.st.limit;
+    render();
+    toast('↶ Geri qaytarıldı');
+  }
+  let pendingSnap = null;
+  host.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || b.hasAttribute('data-sp-undo') || b.hasAttribute('data-sp-mic') || b.hasAttribute('data-sp-rec')) return;
+    pendingSnap = snap();
+  }, true);
+  host.addEventListener('click', () => {
+    const before = pendingSnap; pendingSnap = null; if (!before) return;
+    setTimeout(() => {
+      if (sig(snap()) === sig(before)) return;
+      undoStack.push(before); if (undoStack.length > 30) undoStack.shift();
+      const u = host.querySelector('[data-sp-undo]');
+      if (u) { u.disabled = false; u.style.cssText = 'background:#fff7ed;border-color:#fdba74;color:#9a3412'; u.textContent = `↶ Geri al (${undoStack.length})`; }
+    }, 40);
+  });
+
   // ---------- Sessiyanın yadda saxlanması: proqramdan çıxıb girəndə məşq qaldığı yerdən davam edir ----------
   const CUR_KEY = 'qda_speak_cur_v1';
   let restored = false;
@@ -541,6 +639,7 @@
     lsSet(CUR_KEY, {
       lang: P.lang, src: P.src, rev: revCur?.text || '', qa: qaCur?.text || '', qaShow, chunk: chunkOpen,
       minWords, mw: [...mwTr].filter(e => e[1]).slice(-40),
+      st: { n: stN, open: stOpen },
       b: bCur ? { t: bCur.text, pool: bPool, picked: bPicked, done: bDone, hint: bHint, counted: bCounted, res: bRes } : null
     });
   }
@@ -553,6 +652,7 @@
     revCur = find(c.rev) || null;
     qaCur = find(c.qa) || null; qaShow = !!c.qaShow;
     chunkOpen = c.chunk || '';
+    if (c.st) { stN = c.st.n || 2; stOpen = c.st.open || ''; }
     if (Array.isArray(c.minWords)) minWords = c.minWords;
     (c.mw || []).forEach(e => mwTr.set(e[0], e[1]));
     const b = c.b && find(c.b.t);
@@ -567,6 +667,7 @@
     else if (P.mode === 'chunk') renderChunk();
     else if (P.mode === 'min') renderMin();
     else if (P.mode === 'build') renderBuild();
+    else if (P.mode === 'start') renderStart();
     else renderRev();
     saveCur();
   }
