@@ -272,7 +272,9 @@
   function stopMinute() { clearInterval(minTimer); minRunning = false; stopListen(); }
   function pickWords() {
     let pool = [];
-    if (typeof state !== 'undefined' && Array.isArray(state.vocab)) pool = state.vocab.map(v => v.word).filter(w => (window.qdaLang?.guess(w) || P.lang) === P.lang || !window.qdaLang);
+    // Dəftərdən yalnız seçilmiş dildəki mətnlərdə həqiqətən keçən sözlər (başqa dildəki qeydlər qarışmasın)
+    const inText = new Set(); sentences().forEach(x => words(x.text).forEach(w => inText.add(w)));
+    if (typeof state !== 'undefined' && Array.isArray(state.vocab)) pool = state.vocab.map(v => String(v.word || '').trim()).filter(w => w && words(w).length && words(w).every(x => inText.has(x)));
     if (pool.length < 5 && window.qdaFreq) {
       const txt = sentences().map(x => x.text).join('\n');
       pool = pool.concat(window.qdaFreq.data(txt).list.filter(([w]) => w.length > 3).slice(0, 40).map(([w]) => w));
@@ -282,19 +284,30 @@
     while (pool.length && out.length < 5) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
     return out;
   }
+  const mwTr = new Map();
   function renderMin() {
     const body = $('spBody');
     if (!minWords.length) minWords = pickWords();
     const hist = (P.minute || []).slice(-7);
     const used = new Set(words(minText));
     body.innerHTML = `<p class="text-[11px] text-slate-500 mb-2">Bu 5 sözü işlədərək <b>1 dəqiqə</b> ${LN[P.lang]} dilində danışın. Dayanmadan, səhvdən qorxmadan — əsas məqsəd axıcılıqdır. <button type="button" data-sp-gobuild class="underline font-bold text-indigo-700">🧱 Mətndəki cümlənin qarışıq sözlərindən cümlə qurmaq →</button></p>
-      <div class="flex flex-wrap gap-1.5 mb-2">${minWords.map(w => `<span class="text-sm font-bold px-2.5 py-1 rounded-lg border" style="${used.has(w.toLowerCase()) ? 'background:#d1fae5;border-color:#6ee7b7;color:#065f46' : 'background:#fff;border-color:#cbd5e1;color:#0f172a'}">${used.has(w.toLowerCase()) ? '✓ ' : ''}${esc(w)}</span>`).join('') || '<span class="text-xs text-slate-400">Söz tapılmadı — Dəftərə söz əlavə edin</span>'}</div>
+      <div class="flex flex-wrap gap-1.5 mb-2">${minWords.map((w, k) => { const u = used.has(w.toLowerCase()); const tr = mwTr.get(w); return `<button type="button" data-sp-mw="${k}" class="text-left px-2.5 py-1 rounded-lg border" style="${u ? 'background:#d1fae5;border-color:#6ee7b7;color:#065f46' : 'background:#fff;border-color:#cbd5e1;color:#0f172a'}"><span class="text-sm font-bold block">${u ? '✓ ' : ''}${esc(w)}</span>${tr != null ? `<span data-sp-mwt class="text-[11px] font-semibold block" style="color:#047857">${esc(tr || '…')}</span>` : ''}</button>`; }).join('') || '<span class="text-xs text-slate-400">Söz tapılmadı — Dəftərə söz əlavə edin</span>'}</div>
+      <p class="text-[10px] text-slate-400 -mt-1 mb-1">Sözə toxunun → tərcüməsi altında görünür və səsləndirilir.</p>
       <div class="text-center my-3"><p data-sp-clock class="text-4xl font-black ${minRunning ? 'text-rose-600' : 'text-slate-800'}">${minRunning ? minLeft : 60}</p><p class="text-[10px] text-slate-400">saniyə</p></div>
       <div class="flex flex-wrap gap-1.5 justify-center mb-2">${btn('data-sp-start', minRunning ? '⏹ Bitir' : '▶ Başla', minRunning ? 'background:#e11d48;color:#fff;border-color:#e11d48' : MIC)}${btn('data-sp-new', '🔀 Yeni sözlər')}${btn('data-sp-rec', '🎙 Yaz')}</div>
       <audio data-sp-play controls class="hidden w-full mb-2"></audio>
       <div data-sp-live class="text-sm text-slate-700 p-2 rounded-lg bg-slate-50 border border-slate-200 min-h-[48px]">${esc(minText) || '<span class="text-slate-400 text-xs">Danışdıqlarınız burada yazılacaq...</span>'}</div>
       ${hist.length ? `<p class="text-[11px] font-bold text-slate-700 mt-3 mb-1">📈 Son nəticələr (dəqiqədə söz)</p><div class="flex items-end gap-1 h-20">${hist.map(h => { const mx = Math.max(...hist.map(x => x.wpm), 1); return `<div class="flex-1 text-center"><div class="mx-auto w-full rounded-t" style="height:${Math.max(4, h.wpm / mx * 60)}px;background:#6366f1"></div><div class="text-[9px] text-slate-500">${h.wpm}</div><div class="text-[8px] text-slate-400">${h.d.slice(5)}</div></div>`; }).join('')}</div>` : ''}
       ${SR ? '' : '<p class="text-[11px] text-rose-600 mt-2">Nitq tanıma yoxdur: taymer və "🎙 Yaz" ilə öz səsinizi yazıb sonra dinləyin.</p>'}`;
+    body.querySelectorAll('[data-sp-mw]').forEach(b => b.onclick = () => {
+      const w = minWords[+b.dataset.spMw]; if (!w) return;
+      say(w);
+      if (mwTr.has(w) && mwTr.get(w)) return;
+      mwTr.set(w, '');
+      let t = b.querySelector('[data-sp-mwt]');
+      if (!t) { b.insertAdjacentHTML('beforeend', '<span data-sp-mwt class="text-[11px] font-semibold block" style="color:#047857">…</span>'); t = b.querySelector('[data-sp-mwt]'); }
+      fetchTranslation(w, P.lang + '|' + tl()).then(r => { mwTr.set(w, r || ''); if (t.isConnected) t.textContent = r || 'tapılmadı'; else if (P.mode === 'min' && !minRunning) renderMin(); });
+    });
     body.querySelector('[data-sp-gobuild]').onclick = () => { P.mode = 'build'; saveP(); render(); };
     body.querySelector('[data-sp-new]').onclick = () => { if (minRunning) return; minWords = pickWords(); minText = ''; renderMin(); };
     const rb = body.querySelector('[data-sp-rec]');
