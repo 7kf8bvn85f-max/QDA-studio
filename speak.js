@@ -112,9 +112,9 @@
   }
 
   // ---------- Ümumi görünüş ----------
-  const MODES = [['rev', '🔁 Tərcümədən danış'], ['qa', '❓ Sual-cavab'], ['chunk', '🧩 İfadələr'], ['min', '⏱ 1 dəqiqə']];
+  const MODES = [['rev', '🔁 Tərcümədən danış'], ['qa', '❓ Sual-cavab'], ['chunk', '🧩 İfadələr'], ['min', '⏱ 1 dəqiqə'], ['build', '🧱 Qarışıq sözlərdən cümlə qur']];
   function shell() {
-    const tab = (k, t) => `<button type="button" data-sp-mode="${k}" class="text-[11.5px] font-bold px-2 py-2 rounded-lg border" style="${P.mode === k ? 'background:#4f46e5;color:#fff;border-color:#4f46e5' : 'background:#fff;color:#334155;border-color:#cbd5e1'}">${t}</button>`;
+    const tab = (k, t) => `<button type="button" data-sp-mode="${k}" class="text-[11.5px] font-bold px-2 py-2 rounded-lg border ${k === 'build' ? 'col-span-2' : ''}" style="${P.mode === k ? 'background:#4f46e5;color:#fff;border-color:#4f46e5' : 'background:#fff;color:#334155;border-color:#cbd5e1'}">${t}</button>`;
     host.innerHTML = `<div class="max-w-3xl mx-auto space-y-3">
       <div class="bg-white border border-indigo-200 rounded-xl p-3">
         <h2 class="text-sm font-bold text-slate-900">🗣 Danışıq məşqi</h2>
@@ -287,7 +287,7 @@
     if (!minWords.length) minWords = pickWords();
     const hist = (P.minute || []).slice(-7);
     const used = new Set(words(minText));
-    body.innerHTML = `<p class="text-[11px] text-slate-500 mb-2">Bu 5 sözü işlədərək <b>1 dəqiqə</b> ${LN[P.lang]} dilində danışın. Dayanmadan, səhvdən qorxmadan — əsas məqsəd axıcılıqdır.</p>
+    body.innerHTML = `<p class="text-[11px] text-slate-500 mb-2">Bu 5 sözü işlədərək <b>1 dəqiqə</b> ${LN[P.lang]} dilində danışın. Dayanmadan, səhvdən qorxmadan — əsas məqsəd axıcılıqdır. <button type="button" data-sp-gobuild class="underline font-bold text-indigo-700">🧱 Mətndəki cümlənin qarışıq sözlərindən cümlə qurmaq →</button></p>
       <div class="flex flex-wrap gap-1.5 mb-2">${minWords.map(w => `<span class="text-sm font-bold px-2.5 py-1 rounded-lg border" style="${used.has(w.toLowerCase()) ? 'background:#d1fae5;border-color:#6ee7b7;color:#065f46' : 'background:#fff;border-color:#cbd5e1;color:#0f172a'}">${used.has(w.toLowerCase()) ? '✓ ' : ''}${esc(w)}</span>`).join('') || '<span class="text-xs text-slate-400">Söz tapılmadı — Dəftərə söz əlavə edin</span>'}</div>
       <div class="text-center my-3"><p data-sp-clock class="text-4xl font-black ${minRunning ? 'text-rose-600' : 'text-slate-800'}">${minRunning ? minLeft : 60}</p><p class="text-[10px] text-slate-400">saniyə</p></div>
       <div class="flex flex-wrap gap-1.5 justify-center mb-2">${btn('data-sp-start', minRunning ? '⏹ Bitir' : '▶ Başla', minRunning ? 'background:#e11d48;color:#fff;border-color:#e11d48' : MIC)}${btn('data-sp-new', '🔀 Yeni sözlər')}${btn('data-sp-rec', '🎙 Yaz')}</div>
@@ -295,6 +295,7 @@
       <div data-sp-live class="text-sm text-slate-700 p-2 rounded-lg bg-slate-50 border border-slate-200 min-h-[48px]">${esc(minText) || '<span class="text-slate-400 text-xs">Danışdıqlarınız burada yazılacaq...</span>'}</div>
       ${hist.length ? `<p class="text-[11px] font-bold text-slate-700 mt-3 mb-1">📈 Son nəticələr (dəqiqədə söz)</p><div class="flex items-end gap-1 h-20">${hist.map(h => { const mx = Math.max(...hist.map(x => x.wpm), 1); return `<div class="flex-1 text-center"><div class="mx-auto w-full rounded-t" style="height:${Math.max(4, h.wpm / mx * 60)}px;background:#6366f1"></div><div class="text-[9px] text-slate-500">${h.wpm}</div><div class="text-[8px] text-slate-400">${h.d.slice(5)}</div></div>`; }).join('')}</div>` : ''}
       ${SR ? '' : '<p class="text-[11px] text-rose-600 mt-2">Nitq tanıma yoxdur: taymer və "🎙 Yaz" ilə öz səsinizi yazıb sonra dinləyin.</p>'}`;
+    body.querySelector('[data-sp-gobuild]').onclick = () => { P.mode = 'build'; saveP(); render(); };
     body.querySelector('[data-sp-new]').onclick = () => { if (minRunning) return; minWords = pickWords(); minText = ''; renderMin(); };
     const rb = body.querySelector('[data-sp-rec]');
     rb.onclick = () => recToggle(rb, (url) => { const a = body.querySelector('[data-sp-play]'); a.src = url; a.classList.remove('hidden'); });
@@ -328,11 +329,93 @@
     }, 400);
   }
 
+
+  // ---------- Qarışıq sözlərdən cümlə qur ----------
+  let bCur = null, bPool = [], bPicked = [], bDone = false, bHint = false;
+  const bStat = () => P.build || (P.build = { ok: 0, all: 0 });
+  function bTokens(t) { return String(t).match(/[\p{L}\p{N}'’-]+/gu) || []; }
+  function bNew(list) {
+    const cand = list.filter(x => { const n = bTokens(x.text).length; return n >= 3 && n <= 12; });
+    if (!cand.length) { bCur = null; return; }
+    let pick = cand[Math.floor(Math.random() * cand.length)];
+    if (bCur && cand.length > 1) { let g = 0; while (pick.text === bCur.text && g++ < 10) pick = cand[Math.floor(Math.random() * cand.length)]; }
+    bCur = pick;
+    const toks = bTokens(pick.text);
+    // Birinci sözün böyük hərfi ipucu verməsin: mətndə kiçik hərflə də işlənirsə, kiçik yaz
+    const lowSet = bLowSet();
+    const shown = toks.map((w, i) => (i === 0 && /^\p{Lu}/u.test(w) && !lowSet.has(w)) ? w.toLowerCase() : w);
+    let order = shown.map((w, i) => ({ w, i }));
+    for (let g = 0; g < 8; g++) {
+      for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+      if (order.some((o, k) => o.i !== k)) break;
+    }
+    bPool = order; bPicked = []; bDone = false; bHint = false;
+  }
+  let lowCache = { key: '', set: new Set() };
+  function bLowSet() {
+    const list = sentences();
+    const key = list.length + (list[0]?.text || '');
+    if (lowCache.key === key) return lowCache.set;
+    const set = new Set();
+    // cümlə ortasında da böyük hərflə yazılan sözlər (isimlər, adlar) böyük qalır, qalanı kiçik göstərilir
+    list.forEach(x => bTokens(x.text).forEach((w, i) => { if (i > 0 && /^\p{Lu}/u.test(w)) set.add(w); }));
+    lowCache = { key, set };
+    return set;
+  }
+  function renderBuild() {
+    const body = $('spBody');
+    const list = sentences();
+    if (!bCur || !list.some(x => x.text === bCur.text)) bNew(list);
+    if (!bCur) { body.innerHTML = empty(); return; }
+    const st = bStat();
+    const target = bTokens(bCur.text);
+    const chip = (o, k, where) => `<button type="button" data-sp-b${where}="${k}" class="text-[15px] font-bold px-3 py-2 rounded-xl border shadow-sm" style="${where === 'pick' ? 'background:#eef2ff;border-color:#a5b4fc;color:#312e81' : 'background:#fff;border-color:#cbd5e1;color:#0f172a'}">${esc(o.w)}</button>`;
+    const used = new Set(bPicked);
+    body.innerHTML = `<p class="text-[11px] text-slate-500 mb-1">Sözləri düzgün ardıcıllıqla toxunaraq cümləni qurun · ${esc(bCur.meta || '')} · ${target.length} söz${st.all ? ` · nəticə: ${st.ok}/${st.all}` : ''}</p>
+      <div data-sp-bline class="min-h-[56px] p-2 mb-2 rounded-xl border-2 border-dashed flex flex-wrap gap-1.5 items-center" style="border-color:${bDone ? (bDone === 'ok' ? '#10b981' : '#f43f5e') : '#c7d2fe'};background:${bDone === 'ok' ? '#ecfdf5' : bDone === 'bad' ? '#fff1f2' : '#f8fafc'}">
+        ${bPicked.length ? bPicked.map((pi, k) => chip(bPool[pi], k, 'pick')).join('') : '<span class="text-xs text-slate-400">Aşağıdakı sözlərə toxunun ↓ (geri qaytarmaq üçün buradakı sözə toxunun)</span>'}
+      </div>
+      <div class="flex flex-wrap gap-1.5 mb-3 min-h-[44px]">${bPool.map((o, k) => used.has(k) ? '' : chip(o, k, 'pool')).join('')}</div>
+      <div data-sp-bres class="mb-2"></div>
+      ${bHint ? `<p data-sp-btr class="text-[13px] text-emerald-800 font-semibold mb-2 p-2 rounded-lg bg-emerald-50 border border-emerald-200">…</p>` : ''}
+      <div class="flex flex-wrap gap-1.5 mb-2">
+        ${btn('data-sp-bcheck', '✔ Yoxla', MIC)}${btn('data-sp-bhint', '💡 Tərcümə')}${btn('data-sp-bshow', '👁 Cavab')}${btn('data-sp-bclear', '↺ Sıfırla')}${btn('data-sp-mic', '🎤 Səsli de')}${btn('data-sp-say', '🔊')}${btn('data-sp-bnext', '➡ Növbəti cümlə', 'background:#f1f5f9;border-color:#cbd5e1;color:#0f172a')}
+      </div>
+      <div data-sp-out></div>
+      <p class="text-[10px] text-slate-400 mt-2">Məsləhət: cümləni qurandan sonra "🎤 Səsli de" ilə ucadan deyin — həm qrammatika, həm danışıq məşqi olur. Alman dilində fel adətən 2-ci yerdə durur.</p>`;
+    body.querySelectorAll('[data-sp-bpool]').forEach(b => b.onclick = () => { if (bDone === 'ok') return; bPicked.push(+b.dataset.spBpool); bDone = false; renderBuild(); if (bPicked.length === bPool.length) check(); });
+    body.querySelectorAll('[data-sp-bpick]').forEach(b => b.onclick = () => { if (bDone === 'ok') return; bPicked.splice(+b.dataset.spBpick, 1); bDone = false; renderBuild(); });
+    body.querySelector('[data-sp-bclear]').onclick = () => { bPicked = []; bDone = false; renderBuild(); };
+    body.querySelector('[data-sp-bnext]').onclick = () => { stopListen(); bNew(list); renderBuild(); };
+    body.querySelector('[data-sp-say]').onclick = () => say(bCur.text);
+    body.querySelector('[data-sp-bhint]').onclick = () => { bHint = !bHint; renderBuild(); };
+    body.querySelector('[data-sp-bshow]').onclick = () => { bPicked = bPool.map((o, k) => k).sort((a, b) => bPool[a].i - bPool[b].i); bDone = 'shown'; renderBuild(); body.querySelector('[data-sp-bres]').innerHTML = `<p class="text-sm text-slate-700">Düzgün cümlə: <b>${esc(bCur.text)}</b></p>`; };
+    body.querySelector('[data-sp-bcheck]').onclick = check;
+    if (bHint) fetchTranslation(bCur.text, P.lang + '|' + tl()).then(t => { const el = body.querySelector('[data-sp-btr]'); if (el) el.textContent = '💡 ' + (t || 'tərcümə alınmadı'); });
+    micUi(body, bCur.text, (sc) => saveScore(bCur.text, sc));
+    function check() {
+      if (bPicked.length < bPool.length) { body.querySelector('[data-sp-bres]').innerHTML = `<p class="text-xs text-amber-700">Hələ ${bPool.length - bPicked.length} söz qalıb.</p>`; return; }
+      const got = bPicked.map(pi => bPool[pi].w.toLowerCase());
+      const want = target.map(w => w.toLowerCase());
+      const ok = got.every((w, k) => w === want[k]);
+      const s2 = bStat(); s2.all++; if (ok) s2.ok++; saveP();
+      bDone = ok ? 'ok' : 'bad';
+      renderBuild();
+      const res = body.querySelector('[data-sp-bres]');
+      if (ok) { res.innerHTML = `<p class="text-sm font-bold text-emerald-700">🎉 Düzgündür! ${esc(bCur.text)}</p>`; say(bCur.text); }
+      else {
+        const marks = got.map((w, k) => `<span style="color:${w === want[k] ? '#059669' : '#dc2626'};font-weight:700">${esc(bPool[bPicked[k]].w)}</span>`).join(' ');
+        res.innerHTML = `<p class="text-sm">${marks}</p><p class="text-[11px] text-rose-600 mt-1">Qırmızı sözlər yerində deyil. Qırmızı sözə toxunub geri qaytarın və yenidən cəhd edin, və ya "👁 Cavab".</p>`;
+      }
+    }
+  }
+
   function render() {
     shell();
     if (P.mode === 'qa') renderQa();
     else if (P.mode === 'chunk') renderChunk();
     else if (P.mode === 'min') renderMin();
+    else if (P.mode === 'build') renderBuild();
     else renderRev();
   }
   const origSwitch = window.switchTab;
