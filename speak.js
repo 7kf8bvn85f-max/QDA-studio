@@ -396,6 +396,86 @@
     lowCache = { key, set };
     return set;
   }
+
+  // ---------- Səhvin izahı (qaydalara əsaslanır, internetsiz) ----------
+  const q = (w) => `<b>«${esc(w)}»</b>`;
+  const ordN = (n) => n + (n === 1 ? '-ci' : n === 2 ? '-ci' : n === 3 ? '-cü' : n === 4 ? '-cü' : n === 6 ? '-cı' : n === 9 ? '-cu' : n === 10 ? '-cu' : '-ci');
+  const DE_ART = new Set('der die das den dem des ein eine einen einem einer eines kein keine keinen keinem keiner mein meine meinen meinem dein deine sein seine ihr ihre unser unsere dieser diese diesen diesem dieses jeden jede jedes jedem'.split(' '));
+  const DE_AUX = new Set('bin bist ist sind seid war warst waren wart habe hast hat haben habt hatte hattest hatten werde wirst wird werden werdet wurde wurden'.split(' '));
+  const DE_HABEN_SEIN = new Set('bin bist ist sind seid habe hast hat haben habt'.split(' '));
+  const DE_SUB = new Set('weil dass wenn ob obwohl als damit bevor nachdem während bis seit sodass falls'.split(' '));
+  const DE_W = new Set('wer wen wem wessen was wo wohin woher wann warum wieso weshalb wie welche welcher welches welchen'.split(' '));
+  const DE_SEP = new Set('auf an ab aus ein mit zu zurück vor weg los fern her hin fest statt teil vorbei weiter zusammen nach'.split(' '));
+  const DE_MOD = new Set('kann kannst können könnt konnte konntest konnten muss musst müssen müsst musste mussten will willst wollen wollt wollte wollten soll sollst sollen sollt sollte sollten darf darfst dürfen dürft durfte durften mag magst mögen mögt möchte möchtest möchten möchtet'.split(' '));
+  function deFinite(toks) {
+    const low = toks.map(w => w.toLowerCase());
+    for (let i = 0; i < Math.min(low.length, 4); i++) {
+      const w = low[i];
+      if (DE_ART.has(w) || (window.qdaPrep && window.qdaPrep.list.includes(w)) || DE_W.has(w) || DE_SUB.has(w)) continue;
+      if (i > 0 && /^\p{Lu}/u.test(toks[i])) continue; // isim
+      if (DE_AUX.has(w) || DE_MOD.has(w)) return i;
+      const lm = window.qdaVerb && window.qdaVerb.lemma(w);
+      if (lm && (lm.sure || i > 0)) return i;
+    }
+    return -1;
+  }
+  function bExplain(targetToks, gotToks, text) {
+    const want = targetToks.map(w => w.toLowerCase()), got = gotToks.map(w => w.toLowerCase());
+    const out = [];
+    const posOf = (w, from) => { const i = got.indexOf(w, from || 0); return i; };
+    // 1) Söz-söz: harada nə olmalı idi
+    const wrong = [];
+    want.forEach((w, k) => { if (got[k] !== w) wrong.push(k); });
+    wrong.slice(0, 3).forEach(k => {
+      if (k > 0 && got[k - 1] === want[k - 1]) out.push(`${q(targetToks[k - 1])} sözündən sonra ${q(targetToks[k])} gəlməli idi, siz ${q(gotToks[k])} qoydunuz.`);
+      else if (k === 0) out.push(`Cümlə ${q(targetToks[0])} ilə başlamalı idi, siz ${q(gotToks[0])} ilə başladınız.`);
+      else out.push(`${ordN(k + 1)} yerdə ${q(targetToks[k])} olmalı idi, siz ${q(gotToks[k])} qoydunuz.`);
+    });
+    if (wrong.length > 3) out.push(`Daha ${wrong.length - 3} söz yerində deyil.`);
+    if (P.lang !== 'de') return out;
+    // 2) Qrammatika qaydaları (alman dili)
+    const rules = [];
+    const isQ = /\?\s*$/.test(text);
+    const fv = deFinite(targetToks);
+    const subIdx = want.findIndex(w => DE_SUB.has(w));
+    if (fv >= 0 && got[fv] !== want[fv]) {
+      const v = targetToks[fv];
+      if (isQ && fv === 0) rules.push(`Bəli/xeyr sualında fel ${q(v)} cümlənin <b>əvvəlinə</b> keçir.`);
+      else if (isQ && DE_W.has(want[0])) rules.push(`Sual cümləsində sual sözü ${q(targetToks[0])} birinci, fel ${q(v)} <b>ikinci</b> yerdə gəlir.`);
+      else if (fv > 0 && subIdx !== 0) rules.push(`Nəqli cümlədə dəyişən fel ${q(v)} <b>2-ci yerdə</b> durur. Ondan əvvəl yalnız bir hissə gəlir: ${q(targetToks.slice(0, fv).join(' '))}.`);
+    }
+    // Modal + məsdər sonda
+    const modal = fv >= 0 && DE_MOD.has(want[fv]);
+    const last = want.length - 1;
+    if (modal && last > fv && got[last] !== want[last] && /n$/.test(want[last])) rules.push(`Modal fel ${q(targetToks[fv])} olanda əsas fel məsdər formasında ${q(targetToks[last])} cümlənin <b>sonuna</b> gedir.`);
+    // Perfekt: köməkçi fel + Partizip II sonda
+    else if (fv >= 0 && DE_HABEN_SEIN.has(want[fv]) && last > fv && /^ge|t$|en$/.test(want[last]) && !/^\p{Lu}/u.test(targetToks[last]) && got[last] !== want[last])
+      rules.push(`Perfekt zamanında köməkçi fel ${q(targetToks[fv])} 2-ci yerdə, Partizip II ${q(targetToks[last])} isə cümlənin <b>sonunda</b> olur.`);
+    // Ayrılan ön şəkilçi sonda
+    else if (fv >= 0 && last > fv && DE_SEP.has(want[last]) && got[last] !== want[last] && subIdx < 0)
+      rules.push(`${q(targetToks[last])} ayrılan felin hissəsidir (${esc(want[last] + (window.qdaVerb?.lemma(want[fv])?.inf || want[fv]))}): fel 2-ci yerdə, ${q(targetToks[last])} isə <b>sonda</b> durur.`);
+    // Budaq cümlə: fel sonda
+    if (subIdx >= 0 && got[last] !== want[last]) rules.push(`${q(targetToks[subIdx])} budaq cümlə açır — ondan sonrakı hissədə fel ${q(targetToks[last])} <b>sonda</b> gəlir.`);
+    // Artikl + isim yanaşı
+    for (let i = 0; i < want.length - 1 && rules.length < 4; i++) {
+      if (!DE_ART.has(want[i])) continue;
+      let j = i + 1; while (j < want.length - 1 && !/^\p{Lu}/u.test(targetToks[j])) j++;
+      if (!/^\p{Lu}/u.test(targetToks[j]) || j - i > 2) continue;
+      const grp = want.slice(i, j + 1), gi = posOf(grp[0]);
+      const together = got.some((w, k) => grp.every((g, t) => got[k + t] === g));
+      if (!together && gi >= 0) rules.push(`Artikl ${q(targetToks[i])} öz isminin qabağında, onunla yanaşı durur: ${q(targetToks.slice(i, j + 1).join(' '))}.`);
+    }
+    // Sözönü + söz qrupu
+    if (window.qdaPrep) for (let i = 0; i < want.length - 1 && rules.length < 4; i++) {
+      if (!window.qdaPrep.list.includes(want[i]) || DE_SEP.has(want[i]) && i === last) continue;
+      const k = got.indexOf(want[i]);
+      if (k >= 0 && got[k + 1] !== want[i + 1]) rules.push(`Sözönü ${q(targetToks[i])} özündən sonra gələn sözlə birlikdə işlənir: ${q(targetToks.slice(i, Math.min(i + 3, want.length)).join(' '))}.`);
+    }
+    if (rules.length) out.push('§rule', ...rules.slice(0, 4));
+    else if (wrong.length) out.push('<span class="text-[11px]">Alman dilində söz sırası: <b>1) mübtəda və ya zaman/yer · 2) fel · 3) qalan hissə · sonda — ikinci fel/ayrılan hissə</b>.</span>');
+    return out;
+  }
+
   function renderBuild() {
     const body = $('spBody');
     const list = sentences();
@@ -440,7 +520,11 @@
       if (ok) { res.innerHTML = `<p class="text-sm font-bold text-emerald-700">🎉 Düzgündür! ${esc(bCur.text)}</p>`; say(bCur.text); }
       else {
         const marks = got.map((w, k) => `<span style="color:${w === want[k] ? '#059669' : '#dc2626'};font-weight:700">${esc(bPool[bPicked[k]].w)}</span>`).join(' ');
-        res.innerHTML = `<p class="text-sm">${marks}</p><p class="text-[11px] text-rose-600 mt-1">Qırmızı sözlər yerində deyil. Qırmızı sözə toxunub geri qaytarın və yenidən cəhd edin, və ya "👁 Cavab".</p>`;
+        const ex = bExplain(target, bPicked.map(pi => bPool[pi].w), bCur.text);
+        res.innerHTML = `<p class="text-sm">${marks}</p>
+          <div class="mt-2 p-2 rounded-lg text-[12.5px] leading-snug" style="background:#fff7ed;border:1px solid #fed7aa;color:#7c2d12">
+            <p class="font-bold mb-1">🧐 Niyə səhvdir?</p>${ex.map(x => x === '§rule' ? '<p class="font-bold mt-1.5 mb-0.5" style="color:#9a3412">📘 Qayda:</p>' : `<p class="mb-1">• ${x}</p>`).join('')}</div>
+          <p class="text-[11px] text-rose-600 mt-1">Qırmızı sözə toxunub geri qaytarın və yenidən cəhd edin, və ya "👁 Cavab".</p>`;
       }
     }
   }
